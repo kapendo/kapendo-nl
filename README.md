@@ -105,3 +105,4 @@ De afrekenroute (`src/app/api/mollie/create-payment/route.ts`) werkt direct uit 
      - `MOLLIE_API_KEY` = `test_...` (of `live_...`)
      - `NEXT_PUBLIC_SITE_URL` = `https://kapendo.nl`
   3. Herstart/redeploy het project in Vercel. Bestellingen worden nu rechtstreeks doorgestuurd naar Mollie Checkout.
+# kapendo-nl
