@@ -1,0 +1,14 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 900 560" width="900" height="560">
+    <rect width="900" height="560" fill="#111618"/>
+    <rect x="60" y="70" width="780" height="420" rx="16" fill="#1B2326" stroke="#C5A059" stroke-opacity="0.35" stroke-width="2"/>
+    <g stroke="#C5A059" stroke-width="2" opacity="0.7" fill="none">
+      <rect x="130" y="140" width="200" height="260" rx="4"/>
+      <rect x="350" y="230" width="200" height="170" rx="4"/>
+      <rect x="570" y="230" width="200" height="170" rx="4"/>
+      <line x1="340" y1="215" x2="780" y2="215" stroke-width="6"/>
+      <line x1="205" y1="260" x2="255" y2="260" stroke-width="5"/>
+      <line x1="425" y1="265" x2="475" y2="265" stroke-width="5"/>
+      <line x1="645" y1="265" x2="695" y2="265" stroke-width="5"/>
+    </g>
+    <text x="450" y="455" font-family="Georgia, serif" font-size="24" font-weight="bold" fill="#FFFFFF" text-anchor="middle">Keukenmontage &amp; Kookeiland Opbouw</text>
+  </svg>

@@ -1,0 +1,15 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 900 560" width="900" height="560">
+    <rect width="900" height="560" fill="#1B2326"/>
+    <rect x="60" y="70" width="780" height="420" rx="16" fill="#1E3A2F" stroke="#C5A059" stroke-opacity="0.4" stroke-width="2"/>
+    <g stroke="#D8BA7D" stroke-width="3" fill="none" opacity="0.85">
+      <rect x="180" y="140" width="250" height="120" rx="6"/>
+      <rect x="470" y="140" width="250" height="120" rx="6"/>
+      <rect x="180" y="280" width="250" height="120" rx="6"/>
+      <rect x="470" y="280" width="250" height="120" rx="6"/>
+      <path d="M 275 195 A 30 22 0 0 1 335 195 Z" fill="#C5A059"/>
+      <path d="M 565 195 A 30 22 0 0 1 625 195 Z" fill="#C5A059"/>
+      <path d="M 275 335 A 30 22 0 0 1 335 335 Z" fill="#C5A059"/>
+      <path d="M 565 335 A 30 22 0 0 1 625 335 Z" fill="#C5A059"/>
+    </g>
+    <text x="450" y="455" font-family="Georgia, serif" font-size="24" font-weight="bold" fill="#FFFFFF" text-anchor="middle">Keukenrenovatie &amp; Meubelbeslag Upgrade</text>
+  </svg>
