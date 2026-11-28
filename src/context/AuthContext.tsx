@@ -121,15 +121,49 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     const cleanEmail = email.trim().toLowerCase();
 
     if (isFirebaseConfigured && auth) {
-      const cred = await signInWithEmailAndPassword(auth, cleanEmail, password);
-      const profile: KapendoUserProfile = {
-        uid: cred.user.uid,
-        email: cred.user.email || cleanEmail,
-        displayName: cred.user.displayName || cleanEmail,
-        isAdmin: isAdminEmail(cred.user.email || cleanEmail),
-      };
-      setUser(profile);
-      return profile;
+      // Voor admin: valideer eerst altijd het vaste admin-wachtwoord
+      if (isAdminEmail(cleanEmail) && !verifyAdminLocalPassword(password)) {
+        throw new Error("Onjuist beheerderswachtwoord.");
+      }
+
+      try {
+        const cred = await signInWithEmailAndPassword(
+          auth,
+          cleanEmail,
+          password
+        );
+        const profile: KapendoUserProfile = {
+          uid: cred.user.uid,
+          email: cred.user.email || cleanEmail,
+          displayName: cred.user.displayName || cleanEmail,
+          isAdmin: isAdminEmail(cred.user.email || cleanEmail),
+        };
+        setUser(profile);
+        return profile;
+      } catch (fbErr: unknown) {
+        // Als het admin-account nog niet in Firebase Authentication bestaat, maak het direct automatisch aan
+        if (isAdminEmail(cleanEmail) && verifyAdminLocalPassword(password)) {
+          try {
+            const created = await createUserWithEmailAndPassword(
+              auth,
+              cleanEmail,
+              password
+            );
+            const profile: KapendoUserProfile = {
+              uid: created.user.uid,
+              email: created.user.email || cleanEmail,
+              displayName: "Kapendo Admin",
+              isAdmin: true,
+            };
+            setUser(profile);
+            return profile;
+          } catch {
+            // Fallback naar lokale admin-sessie indien domein nog niet in Authorized Domains staat
+          }
+        } else {
+          throw fbErr;
+        }
+      }
     }
 
     // Lokale fallback authenticatie
