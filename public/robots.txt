@@ -1,0 +1,12 @@
+User-agent: *
+Allow: /
+Allow: /keukens
+Allow: /shop
+
+Disallow: /api/
+Disallow: /afrekenen
+Disallow: /winkelwagen
+Disallow: /algemene-voorwaarden
+Disallow: /voorwaarden
+Disallow: /privacy
+Disallow: /admin

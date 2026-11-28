@@ -12,7 +12,7 @@ import {
   ShieldCheck,
   Truck,
 } from "lucide-react";
-import { useCart, formatEur } from "@/context/CartContext";
+import { useCart, formatEur, calcExclVat } from "@/context/CartContext";
 import { SafeProductImage } from "@/components/SafeProductImage";
 import { formatBoormaat } from "@/data/products";
 import { siteConfig } from "@/config/site";
@@ -23,8 +23,10 @@ export default function WinkelwagenPage() {
     totalItemsCount,
     subtotalInclVat,
     subtotalExclVat,
-    vatAmount,
+    productsExclVat,
     shippingCost,
+    shippingExclVat,
+    vatAmount,
     grandTotal,
     isHydrated,
     updateQuantity,
@@ -169,7 +171,8 @@ export default function WinkelwagenPage() {
                   <p className="text-sm font-semibold text-stone-800 pt-1">
                     {formatEur(product.priceEur)}{" "}
                     <span className="text-xs font-normal text-stone-500">
-                      per stuk
+                      incl. btw ({formatEur(calcExclVat(product.priceEur))} excl.
+                      btw) per stuk
                     </span>
                   </p>
                 </div>
@@ -199,9 +202,15 @@ export default function WinkelwagenPage() {
                   </div>
 
                   <div className="flex items-center gap-3">
-                    <span className="text-base font-bold text-stone-900">
-                      {formatEur(product.priceEur * quantity)}
-                    </span>
+                    <div className="text-right">
+                      <span className="block text-base font-bold text-stone-900">
+                        {formatEur(product.priceEur * quantity)}
+                      </span>
+                      <span className="block text-[11px] text-stone-500">
+                        {formatEur(calcExclVat(product.priceEur * quantity))}{" "}
+                        excl. btw
+                      </span>
+                    </div>
                     <button
                       type="button"
                       onClick={() => removeItem(product.id)}
@@ -224,31 +233,41 @@ export default function WinkelwagenPage() {
             Besteloverzicht
           </h2>
 
-          <dl className="space-y-3 text-sm">
-            <div className="flex justify-between text-stone-600">
-              <dt>Subtotaal ({totalItemsCount} artikelen)</dt>
+          <dl className="space-y-2.5 text-sm">
+            <div className="flex justify-between text-stone-700">
+              <dt>Artikelen excl. btw ({totalItemsCount})</dt>
               <dd className="font-semibold text-stone-900">
-                {formatEur(subtotalInclVat)}
+                {formatEur(productsExclVat)}
               </dd>
             </div>
 
-            <div className="flex justify-between text-stone-600">
+            <div className="flex justify-between text-stone-500 text-xs">
+              <dt>Artikelen incl. 21% btw</dt>
+              <dd>{formatEur(subtotalInclVat)}</dd>
+            </div>
+
+            <div className="pt-2 border-t border-stone-100 flex justify-between text-stone-700">
               <dt>Verzendkosten (NL)</dt>
               <dd className="font-semibold text-stone-900">
                 {shippingCost === 0 ? (
                   <span className="text-kapendo-emerald">Gratis</span>
                 ) : (
-                  formatEur(shippingCost)
+                  <span>
+                    {formatEur(shippingCost)}{" "}
+                    <span className="text-xs font-normal text-stone-500">
+                      ({formatEur(shippingExclVat)} excl.)
+                    </span>
+                  </span>
                 )}
               </dd>
             </div>
 
-            <div className="pt-3 border-t border-stone-200 flex justify-between text-stone-500 text-xs">
+            <div className="pt-3 border-t border-stone-200 flex justify-between text-stone-600 text-xs font-medium">
               <dt>Totaal exclusief btw</dt>
               <dd>{formatEur(subtotalExclVat)}</dd>
             </div>
 
-            <div className="flex justify-between text-stone-500 text-xs">
+            <div className="flex justify-between text-stone-600 text-xs font-medium">
               <dt>Btw ({siteConfig.vatRatePercent}%)</dt>
               <dd>{formatEur(vatAmount)}</dd>
             </div>

@@ -1,8 +1,8 @@
 "use client";
 
-import React, { useState } from "react";
+import React, { useState, useEffect, useRef } from "react";
 import { CheckCircle2, Send, AlertCircle } from "lucide-react";
-import { siteConfig } from "@/config/site";
+import { useStore } from "@/context/StoreContext";
 
 const PROJECT_TYPES = [
   {
@@ -28,12 +28,129 @@ const PROJECT_TYPES = [
 ];
 
 export function QuoteForm() {
+  const { recordQuote } = useStore();
   const [projectType, setProjectType] = useState(PROJECT_TYPES[0].value);
   const [name, setName] = useState("");
   const [email, setEmail] = useState("");
   const [postalCity, setPostalCity] = useState("");
+  const [citySuggestions, setCitySuggestions] = useState<
+    Array<{ id: string; label: string; postalCode: string; city: string }>
+  >([]);
+  const [showCityDropdown, setShowCityDropdown] = useState(false);
+  const cityDropdownRef = useRef<HTMLDivElement | null>(null);
   const [dimensionsNotes, setDimensionsNotes] = useState("");
+
+  useEffect(() => {
+    const q = postalCity.trim();
+    if (q.length < 3) {
+      setCitySuggestions([]);
+      return;
+    }
+    const timer = window.setTimeout(async () => {
+      try {
+        const pdokSuggestUrl = `https://api.pdok.nl/bzk/locatieserver/search/v3_1/free?fq=type:(adres OR postcode OR woonplaats)&q=${encodeURIComponent(
+          q
+        )}&rows=6`;
+        const res = await fetch(pdokSuggestUrl, {
+          headers: { Accept: "application/json" },
+        });
+        const data = await res.json();
+        const docs = data?.response?.docs || [];
+        const mapped = docs
+          .map((d: Record<string, unknown>) => {
+            const pc = String(d.postcode || "");
+            const formattedPc =
+              pc.length === 6 ? `${pc.slice(0, 4)} ${pc.slice(4)}` : pc;
+            const foundCity = String(d.woonplaatsnaam || d.gemeentenaam || "");
+            const label = String(
+              d.weergavenaam || `${formattedPc} ${foundCity}`
+            );
+            const score = label.toLowerCase().startsWith(q.toLowerCase())
+              ? 100
+              : 10;
+            return {
+              id: String(d.id || Math.random()),
+              label,
+              postalCode: formattedPc,
+              city: foundCity,
+              score,
+            };
+          })
+          .sort((a: { score: number }, b: { score: number }) => b.score - a.score);
+        setCitySuggestions(mapped);
+      } catch {}
+    }, 220);
+    return () => window.clearTimeout(timer);
+  }, [postalCity]);
   const [honeypot, setHoneypot] = useState("");
+  const [formLoadedAt, setFormLoadedAt] = useState<number>(() => Date.now());
+  const [turnstileToken, setTurnstileToken] = useState<string>("");
+  const turnstileContainerRef = useRef<HTMLDivElement | null>(null);
+  const turnstileSiteKey = process.env.NEXT_PUBLIC_TURNSTILE_SITE_KEY || "";
+
+  useEffect(() => {
+    setFormLoadedAt(Date.now());
+  }, []);
+
+  // Optionele Cloudflare Turnstile widget (wordt alleen geladen wanneer NEXT_PUBLIC_TURNSTILE_SITE_KEY is ingesteld)
+  useEffect(() => {
+    if (!turnstileSiteKey || !turnstileContainerRef.current) return;
+
+    const win = window as unknown as {
+      turnstile?: {
+        render: (
+          el: HTMLElement,
+          opts: {
+            sitekey: string;
+            theme?: "light" | "dark" | "auto";
+            callback?: (token: string) => void;
+            "expired-callback"?: () => void;
+          }
+        ) => string;
+        remove?: (widgetId: string) => void;
+      };
+    };
+
+    let widgetId: string | null = null;
+
+    const renderWidget = () => {
+      if (win.turnstile && turnstileContainerRef.current && !widgetId) {
+        widgetId = win.turnstile.render(turnstileContainerRef.current, {
+          sitekey: turnstileSiteKey,
+          theme: "light",
+          callback: (token: string) => setTurnstileToken(token),
+          "expired-callback": () => setTurnstileToken(""),
+        });
+      }
+    };
+
+    if (win.turnstile) {
+      renderWidget();
+    } else {
+      const existingScript = document.querySelector<HTMLScriptElement>(
+        'script[src*="challenges.cloudflare.com/turnstile"]'
+      );
+      if (existingScript) {
+        existingScript.addEventListener("load", renderWidget);
+      } else {
+        const script = document.createElement("script");
+        script.src =
+          "https://challenges.cloudflare.com/turnstile/v0/api.js?render=explicit";
+        script.async = true;
+        script.defer = true;
+        script.onload = renderWidget;
+        document.head.appendChild(script);
+      }
+    }
+
+    return () => {
+      if (widgetId && win.turnstile?.remove) {
+        try {
+          win.turnstile.remove(widgetId);
+        } catch {}
+      }
+    };
+  }, [turnstileSiteKey]);
 
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [submittedRef, setSubmittedRef] = useState<string | null>(null);
@@ -42,6 +159,22 @@ export function QuoteForm() {
   const handleSubmit = async (e: React.FormEvent<HTMLFormElement>) => {
     e.preventDefault();
     setErrorMessage(null);
+
+    const elapsedMs = Date.now() - formLoadedAt;
+    if (elapsedMs < 2000) {
+      setErrorMessage(
+        "Uw aanvraag werd te snel verzonden. Wacht een ogenblik en probeer het opnieuw."
+      );
+      return;
+    }
+
+    if (turnstileSiteKey && !turnstileToken) {
+      setErrorMessage(
+        "Voltooi alstublieft eerst de beveiligingscontrole voordat u het formulier verstuurt."
+      );
+      return;
+    }
+
     setIsSubmitting(true);
 
     try {
@@ -55,6 +188,9 @@ export function QuoteForm() {
           postalCity,
           dimensionsNotes,
           honeypot,
+          formLoadedAt,
+          elapsedMs,
+          turnstileToken,
         }),
       });
 
@@ -66,7 +202,19 @@ export function QuoteForm() {
         );
       }
 
-      setSubmittedRef(data.referenceId || "KAP-OFFERTE");
+      const refId = data.referenceId || "KAP-OFFERTE";
+      // Sla niet op in de database als de server een honeypot-bot stilzwijgend heeft afgevangen
+      if (!honeypot && !data.silentlyRejected) {
+        await recordQuote({
+          referenceId: refId,
+          projectType,
+          name: name.trim(),
+          email: email.trim(),
+          postalCity: postalCity.trim(),
+          dimensionsNotes: dimensionsNotes.trim(),
+        });
+      }
+      setSubmittedRef(refId);
     } catch (err) {
       setErrorMessage(
         err instanceof Error
@@ -100,9 +248,8 @@ export function QuoteForm() {
           .
         </p>
         <p className="text-sm text-stone-600">
-          Wij nemen vanuit <strong>{siteConfig.contactEmail}</strong> zo spoedig
-          mogelijk contact met u op om de mogelijkheden en planning te
-          bespreken.
+          Wij nemen op werkdagen binnen 24 tot 48 uur persoonlijk contact met u
+          op om de mogelijkheden en planning te bespreken.
         </p>
         <button
           type="button"
@@ -266,8 +413,8 @@ export function QuoteForm() {
         </div>
       </div>
 
-      {/* Postcode & Woonplaats */}
-      <div className="flex flex-col gap-1.5">
+      {/* Postcode & Woonplaats met PDOK Autocomplete */}
+      <div ref={cityDropdownRef} className="relative flex flex-col gap-1.5">
         <label
           htmlFor="quote-location"
           className="text-sm font-semibold text-stone-900"
@@ -278,8 +425,8 @@ export function QuoteForm() {
           </span>
         </label>
         <span id="quote-location-hint" className="text-xs text-stone-500">
-          Bijv. 7311 AA Apeldoorn of Zwolle (zodat wij de reistijd kunnen
-          inschatten)
+          Typ uw postcode of plaatsnaam en kies uit de suggesties (bijv. 7311 AA
+          Apeldoorn of Zwolle)
         </span>
         <input
           type="text"
@@ -290,10 +437,44 @@ export function QuoteForm() {
           enterKeyHint="next"
           aria-describedby="quote-location-hint"
           value={postalCity}
-          onChange={(e) => setPostalCity(e.target.value)}
-          placeholder="Postcode en woonplaats"
+          onFocus={() => setShowCityDropdown(true)}
+          onBlur={() => window.setTimeout(() => setShowCityDropdown(false), 180)}
+          onChange={(e) => {
+            setPostalCity(e.target.value);
+            setShowCityDropdown(true);
+          }}
+          placeholder="Typ postcode of woonplaats..."
           className="form-input w-full rounded-lg border border-stone-400 px-3.5 py-2.5 text-stone-900 placeholder:text-stone-400 focus-visible:outline focus-visible:outline-2 focus-visible:outline-kapendo-emerald"
         />
+        {showCityDropdown && citySuggestions.length > 0 && (
+          <ul
+            role="listbox"
+            className="absolute z-30 top-full mt-1 w-full bg-white rounded-xl border border-stone-200 shadow-xl divide-y divide-stone-100 max-h-52 overflow-y-auto"
+          >
+            {citySuggestions.map((s) => (
+              <li key={s.id}>
+                <button
+                  type="button"
+                  onMouseDown={(e) => {
+                    e.preventDefault();
+                    const formatted = [s.postalCode, s.city]
+                      .filter(Boolean)
+                      .join(" ")
+                      .trim();
+                    setPostalCity(formatted || s.label);
+                    setShowCityDropdown(false);
+                  }}
+                  className="w-full text-left px-4 py-2.5 hover:bg-emerald-50 text-sm text-stone-800 flex items-center justify-between gap-2"
+                >
+                  <span className="truncate">{s.label}</span>
+                  <span className="text-xs font-semibold text-kapendo-emerald shrink-0">
+                    Selecteer
+                  </span>
+                </button>
+              </li>
+            ))}
+          </ul>
+        )}
         <div className="error-msg text-xs text-red-700 font-medium">
           <span role="img" aria-label="Fout">
             ❌
@@ -336,6 +517,12 @@ export function QuoteForm() {
         </div>
       </div>
 
+      {turnstileSiteKey && (
+        <div className="pt-1">
+          <div ref={turnstileContainerRef} className="min-h-[65px]" />
+        </div>
+      )}
+
       {errorMessage && (
         <div
           role="alert"
@@ -348,8 +535,8 @@ export function QuoteForm() {
 
       <div className="pt-2 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
         <p className="text-xs text-stone-500">
-          Uw gegevens worden uitsluitend gebruikt voor het beantwoorden van uw
-          offerteaanvraag via <strong>{siteConfig.contactEmail}</strong>.
+          Uw gegevens worden veilig en uitsluitend gebruikt voor het
+          beantwoorden van uw offerte- of contactaanvraag.
         </p>
 
         <button

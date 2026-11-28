@@ -3,8 +3,9 @@
 import React, { useState } from "react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { ShoppingBag, Menu, X, FileText } from "lucide-react";
+import { ShoppingBag, Menu, X, FileText, User, ShieldCheck } from "lucide-react";
 import { useCart, formatEur } from "@/context/CartContext";
+import { useAuth } from "@/context/AuthContext";
 import { siteConfig } from "@/config/site";
 
 const navItems = [
@@ -17,6 +18,7 @@ const navItems = [
 export function Navbar() {
   const pathname = usePathname();
   const { totalItemsCount, subtotalInclVat, isHydrated } = useCart();
+  const { user } = useAuth();
   const [mobileOpen, setMobileOpen] = useState(false);
 
   const hasCartItems = isHydrated && totalItemsCount > 0;
@@ -32,12 +34,32 @@ export function Navbar() {
               {siteConfig.region}
             </span>
           </p>
-          <p className="hidden sm:block text-stone-300">
-            Meubelbeslag gratis verzonden vanaf{" "}
-            <span className="text-white font-semibold">
-              {formatEur(siteConfig.shipping.freeShippingThresholdEur)}
-            </span>
-          </p>
+          <div className="flex items-center gap-4">
+            <p className="hidden sm:block text-stone-300">
+              Meubelbeslag gratis verzonden vanaf{" "}
+              <span className="text-white font-semibold">
+                {formatEur(siteConfig.shipping.freeShippingThresholdEur)}
+              </span>
+            </p>
+            <div className="flex items-center gap-3">
+              {user?.isAdmin && (
+                <Link
+                  href="/admin"
+                  className="inline-flex items-center gap-1 text-kapendo-goldLight hover:underline font-semibold"
+                >
+                  <ShieldCheck className="w-3.5 h-3.5" aria-hidden="true" />
+                  <span>Beheer</span>
+                </Link>
+              )}
+              <Link
+                href="/account"
+                className="inline-flex items-center gap-1 text-stone-200 hover:text-white transition-colors"
+              >
+                <User className="w-3.5 h-3.5 text-kapendo-goldLight" aria-hidden="true" />
+                <span>{user ? user.displayName.split(" ")[0] : "Inloggen"}</span>
+              </Link>
+            </div>
+          </div>
         </div>
       </div>
 

@@ -7,7 +7,6 @@ import {
   Wrench,
   CheckCircle2,
   ArrowRight,
-  FolderOpen,
 } from "lucide-react";
 import { projects } from "@/data/projects";
 import { ProjectCard } from "@/components/ProjectCard";
@@ -203,31 +202,17 @@ export default function KeukensPage() {
       {/* Projecten Galerij */}
       <section className="py-16 bg-kapendo-stone/60 border-y border-stone-200">
         <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 space-y-8">
-          <div className="flex flex-col md:flex-row md:items-end justify-between gap-4">
-            <div>
-              <span className="text-xs font-bold uppercase tracking-widest text-kapendo-emerald">
-                Referenties &amp; Impressies
-              </span>
-              <h2 className="font-serif text-3xl font-bold text-stone-900 mt-1">
-                Voorbeelden uit de Praktijk
-              </h2>
-              <p className="text-stone-600 text-sm sm:text-base mt-1">
-                Hieronder ziet u recente toepassingen van onze keukenmontage,
-                renovatie en meubelbeslag.
-              </p>
-            </div>
-            <div className="inline-flex items-center gap-2 text-xs text-stone-600 bg-white px-3.5 py-2 rounded-lg border border-stone-200">
-              <FolderOpen
-                className="w-4 h-4 text-kapendo-goldDark shrink-0"
-                aria-hidden="true"
-              />
-              <span>
-                Projectfoto&apos;s map:{" "}
-                <code className="font-mono text-stone-800">
-                  public/images/projects/
-                </code>
-              </span>
-            </div>
+          <div>
+            <span className="text-xs font-bold uppercase tracking-widest text-kapendo-emerald">
+              Referenties &amp; Impressies
+            </span>
+            <h2 className="font-serif text-3xl font-bold text-stone-900 mt-1">
+              Voorbeelden uit de Praktijk
+            </h2>
+            <p className="text-stone-600 text-sm sm:text-base mt-1">
+              Hieronder ziet u recente toepassingen van onze keukenmontage,
+              renovatie en meubelbeslag.
+            </p>
           </div>
 
           <div className="grid grid-cols-1 md:grid-cols-3 gap-8">
@@ -277,11 +262,7 @@ export default function KeukensPage() {
                   </span>
                   <span>
                     <strong>Persoonlijke reactie:</strong> Wij beoordelen uw
-                    aanvraag en reageren via{" "}
-                    <span className="text-kapendo-goldLight font-medium">
-                      {siteConfig.contactEmail}
-                    </span>
-                    .
+                    aanvraag zorgvuldig en nemen rechtstreeks contact met u op.
                   </span>
                 </li>
                 <li className="flex items-start gap-3">

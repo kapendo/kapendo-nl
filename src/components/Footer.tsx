@@ -2,6 +2,7 @@ import React from "react";
 import Link from "next/link";
 import { ShieldCheck, MapPin, Mail, ArrowUpRight } from "lucide-react";
 import { siteConfig } from "@/config/site";
+import { ProtectedLegalNumber } from "@/components/ProtectedLegalNumber";
 
 export function Footer() {
   const currentYear = new Date().getFullYear();
@@ -103,6 +104,14 @@ export function Footer() {
               </li>
               <li>
                 <Link
+                  href="/algemene-voorwaarden"
+                  className="hover:text-kapendo-goldLight transition-colors"
+                >
+                  Algemene Voorwaarden
+                </Link>
+              </li>
+              <li>
+                <Link
                   href="/retourbeleid"
                   className="hover:text-kapendo-goldLight transition-colors"
                 >
@@ -152,7 +161,7 @@ export function Footer() {
                       href="/contact"
                       className="inline-flex items-center gap-1 text-kapendo-goldLight hover:underline font-medium"
                     >
-                      <span>Contactformulier ({siteConfig.contactEmail})</span>
+                      <span>Online Contactformulier &amp; Advies</span>
                       <ArrowUpRight className="w-3.5 h-3.5" aria-hidden="true" />
                     </Link>
                   </dd>
@@ -162,14 +171,20 @@ export function Footer() {
               <div className="pt-3 mt-3 border-t border-white/10 text-xs space-y-1 text-stone-300">
                 <div className="flex justify-between">
                   <dt>KvK-nummer:</dt>
-                  <dd className="font-mono text-stone-200">
-                    {siteConfig.legal.kvkNumber}
+                  <dd>
+                    <ProtectedLegalNumber
+                      type="kvk"
+                      className="text-stone-200"
+                    />
                   </dd>
                 </div>
                 <div className="flex justify-between">
                   <dt>Btw-identificatienummer:</dt>
-                  <dd className="font-mono text-stone-200">
-                    {siteConfig.legal.btwNumber}
+                  <dd>
+                    <ProtectedLegalNumber
+                      type="btw"
+                      className="text-stone-200"
+                    />
                   </dd>
                 </div>
               </div>

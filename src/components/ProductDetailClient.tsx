@@ -14,11 +14,21 @@ import {
   ArrowLeft,
 } from "lucide-react";
 import { Product, formatBoormaat } from "@/data/products";
-import { useCart, formatEur } from "@/context/CartContext";
+import { useCart, formatEur, calcExclVat } from "@/context/CartContext";
+import { useStore } from "@/context/StoreContext";
 import { SafeProductImage } from "@/components/SafeProductImage";
 import { siteConfig } from "@/config/site";
 
-export function ProductDetailClient({ product }: { product: Product }) {
+export function ProductDetailClient({
+  product: initialProduct,
+}: {
+  product: Product;
+}) {
+  const { products } = useStore();
+  const product =
+    products.find(
+      (p) => p.id === initialProduct.id || p.slug === initialProduct.slug
+    ) || initialProduct;
   const { addItem } = useCart();
   const [selectedImageIndex, setSelectedImageIndex] = useState(0);
   const [quantity, setQuantity] = useState(1);
@@ -58,25 +68,34 @@ export function ProductDetailClient({ product }: { product: Product }) {
               finish={product.finish}
               priority
               className="w-full h-full"
-              imgClassName="object-contain p-6"
+              imgClassName={
+                activeImage.includes("kast")
+                  ? "object-cover"
+                  : "object-contain p-4"
+              }
             />
           </div>
 
           {product.images.length > 1 && (
-            <div className="grid grid-cols-4 gap-3">
+            <div className="grid grid-cols-4 sm:grid-cols-5 gap-3">
               {product.images.map((imgSrc, idx) => {
                 const isSelected = idx === selectedImageIndex;
+                const badgeLabel = imgSrc.includes("technisch")
+                  ? "Technische tekening"
+                  : imgSrc.includes("kast")
+                  ? "Op kast / lade"
+                  : `Hoek ${idx + 1}`;
                 return (
                   <button
                     key={imgSrc + idx}
                     type="button"
                     onClick={() => setSelectedImageIndex(idx)}
-                    aria-label={`Toon productfoto ${idx + 1}`}
+                    aria-label={`Toon productfoto ${idx + 1} (${badgeLabel})`}
                     aria-pressed={isSelected}
-                    className={`relative aspect-square rounded-lg overflow-hidden border-2 transition-all ${
+                    className={`group relative aspect-[4/3] rounded-lg overflow-hidden border-2 transition-all ${
                       isSelected
                         ? "border-kapendo-gold ring-2 ring-kapendo-gold/30"
-                        : "border-stone-200 opacity-80 hover:opacity-100"
+                        : "border-stone-200 opacity-85 hover:opacity-100"
                     }`}
                   >
                     <SafeProductImage
@@ -85,8 +104,15 @@ export function ProductDetailClient({ product }: { product: Product }) {
                       title={product.name}
                       category={product.category}
                       className="w-full h-full"
-                      imgClassName="object-contain p-2"
+                      imgClassName={
+                        imgSrc.includes("kast")
+                          ? "object-cover"
+                          : "object-contain p-1.5"
+                      }
                     />
+                    <span className="absolute bottom-1 inset-x-1 truncate rounded bg-kapendo-charcoal/85 text-white text-[10px] font-medium px-1.5 py-0.5 text-center">
+                      {badgeLabel}
+                    </span>
                   </button>
                 );
               })}
@@ -110,13 +136,29 @@ export function ProductDetailClient({ product }: { product: Product }) {
               {product.name}
             </h1>
 
-            <div className="flex items-baseline gap-3 pt-1">
-              <span className="text-3xl font-bold text-stone-900">
-                {formatEur(product.priceEur)}
-              </span>
-              <span className="text-xs text-stone-500">
-                Per stuk &bull; Inclusief {siteConfig.vatRatePercent}% btw
-              </span>
+            <div className="flex flex-wrap items-baseline gap-3 pt-1">
+              <div>
+                <span className="text-3xl font-bold text-stone-900">
+                  {formatEur(product.priceEur)}
+                </span>
+                <span className="ml-2 text-xs text-stone-500">
+                  incl. {siteConfig.vatRatePercent}% btw
+                </span>
+                <span className="block text-sm font-medium text-stone-600 mt-0.5">
+                  {formatEur(calcExclVat(product.priceEur))} excl. btw (per stuk)
+                </span>
+              </div>
+              {product.inStock && (product.stockCount ?? 25) > 0 ? (
+                <span className="ml-auto inline-flex items-center gap-1.5 text-xs font-semibold text-emerald-800 bg-emerald-50 px-2.5 py-1 rounded-full border border-emerald-200">
+                  <span className="w-2 h-2 rounded-full bg-emerald-600" />
+                  Op voorraad ({product.stockCount ?? 25} stuks)
+                </span>
+              ) : (
+                <span className="ml-auto inline-flex items-center gap-1.5 text-xs font-semibold text-red-800 bg-red-50 px-2.5 py-1 rounded-full border border-red-200">
+                  <span className="w-2 h-2 rounded-full bg-red-600" />
+                  Tijdelijk uitverkocht
+                </span>
+              )}
             </div>
 
             <p className="text-stone-700 text-base leading-relaxed pt-2">
@@ -223,7 +265,8 @@ export function ProductDetailClient({ product }: { product: Product }) {
               <button
                 type="button"
                 onClick={handleAdd}
-                className={`flex-1 inline-flex items-center justify-center gap-2.5 px-6 py-4 rounded-xl font-bold text-base transition-all shadow-sm ${
+                disabled={!product.inStock || (product.stockCount ?? 25) <= 0}
+                className={`flex-1 inline-flex items-center justify-center gap-2.5 px-6 py-4 rounded-xl font-bold text-base transition-all shadow-sm disabled:opacity-50 disabled:cursor-not-allowed ${
                   added
                     ? "bg-kapendo-emerald text-white"
                     : "bg-kapendo-charcoal hover:bg-kapendo-forest text-white"

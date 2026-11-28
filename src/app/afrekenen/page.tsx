@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useState, Suspense } from "react";
+import React, { useState, useEffect, Suspense } from "react";
 import { useSearchParams } from "next/navigation";
 import Link from "next/link";
 import {
@@ -9,9 +9,14 @@ import {
   ArrowLeft,
   AlertCircle,
   ShieldCheck,
+  UserCheck,
+  UserPlus,
 } from "lucide-react";
-import { useCart, formatEur } from "@/context/CartContext";
+import { useCart, formatEur, calcExclVat } from "@/context/CartContext";
+import { useAuth } from "@/context/AuthContext";
+import { useStore } from "@/context/StoreContext";
 import { siteConfig } from "@/config/site";
+import { DutchAddressFields } from "@/components/DutchAddressFields";
 
 function CheckoutContent() {
   const searchParams = useSearchParams();
@@ -23,12 +28,26 @@ function CheckoutContent() {
     totalItemsCount,
     subtotalInclVat,
     subtotalExclVat,
-    vatAmount,
+    productsExclVat,
     shippingCost,
+    shippingExclVat,
+    vatAmount,
     grandTotal,
     isHydrated,
     clearCart,
   } = useCart();
+
+  const { user, signIn, signUp } = useAuth();
+  const { recordOrder } = useStore();
+
+  // Gast vs Account keuze tijdens afrekenen
+  const [checkoutType, setCheckoutType] = useState<
+    "guest" | "create_account" | "login"
+  >("guest");
+  const [accountPassword, setAccountPassword] = useState("");
+  const [loginEmail, setLoginEmail] = useState("");
+  const [loginPass, setLoginPass] = useState("");
+  const [authNotice, setAuthNotice] = useState<string | null>(null);
 
   const [name, setName] = useState("");
   const [email, setEmail] = useState("");
@@ -38,6 +57,7 @@ function CheckoutContent() {
   const [country, setCountry] = useState("Nederland");
   const [notes, setNotes] = useState("");
   const [paymentMethod, setPaymentMethod] = useState("ideal");
+  const [acceptedTerms, setAcceptedTerms] = useState(false);
 
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
@@ -47,7 +67,31 @@ function CheckoutContent() {
     message?: string;
   } | null>(null);
 
-  // Als de bezoeker terugkeert vanaf Mollie of demo-redirect
+  // Vul automatisch adresgegevens in wanneer de klant is ingelogd
+  useEffect(() => {
+    if (user) {
+      setName((prev) => prev || user.displayName || "");
+      setEmail((prev) => prev || user.email || "");
+      setStreetAddress((prev) => prev || user.streetAddress || "");
+      setPostalCode((prev) => prev || user.postalCode || "");
+      setCity((prev) => prev || user.city || "");
+      setCountry((prev) => prev || user.country || "Nederland");
+    }
+  }, [user]);
+
+  const handleInlineLogin = async () => {
+    setErrorMessage(null);
+    setAuthNotice(null);
+    try {
+      const profile = await signIn(loginEmail, loginPass);
+      setAuthNotice(`Welkom terug, ${profile.displayName}!`);
+    } catch (err) {
+      setErrorMessage(
+        err instanceof Error ? err.message : "Inloggen mislukt."
+      );
+    }
+  };
+
   if (
     statusParam === "betaald" ||
     statusParam === "demo-succes" ||
@@ -82,36 +126,48 @@ function CheckoutContent() {
             .
           </p>
 
+          {user && (
+            <p className="text-xs text-kapendo-emerald font-semibold">
+              Deze bestelling is gekoppeld aan uw account ({user.email}). U kunt
+              de status volgen via{" "}
+              <Link href="/account" className="underline">
+                Mijn Account
+              </Link>
+              .
+            </p>
+          )}
+
           {completedOrder?.mode === "sandbox_stub" && (
             <div className="p-4 rounded-xl bg-amber-50 border border-amber-200 text-amber-950 text-xs text-left space-y-1">
               <p className="font-bold">
                 Ontwikkelaarsmelding (Mollie Demo-modus):
               </p>
               <p>
-                {completedOrder.message} Zodra u in Vercel uw{" "}
-                <code className="font-mono">MOLLIE_API_KEY</code> toevoegt,
-                wordt de klant hier automatisch doorgestuurd naar de live Mollie
-                iDEAL-betaalpagina.
+                {completedOrder.message} De bestelling en voorraadverlaging zijn
+                direct zichtbaar in het{" "}
+                <Link href="/admin" className="underline font-bold">
+                  Admin Beheerpaneel (/admin)
+                </Link>
+                .
               </p>
             </div>
           )}
 
-          <p className="text-sm text-stone-600">
-            Heeft u vragen over uw bestelling? Neem gerust contact op via ons
-            contactformulier of{" "}
-            <strong className="text-stone-900">
-              {siteConfig.contactEmail}
-            </strong>{" "}
-            onder vermelding van uw bestelnummer.
-          </p>
-
-          <div className="pt-4">
+          <div className="pt-4 flex flex-wrap items-center justify-center gap-3">
             <Link
               href="/shop"
               className="inline-flex items-center justify-center px-6 py-3.5 rounded-xl bg-kapendo-charcoal hover:bg-kapendo-forest text-white font-bold text-sm transition-colors"
             >
               Terug naar de webshop
             </Link>
+            {user && (
+              <Link
+                href="/account"
+                className="inline-flex items-center justify-center px-6 py-3.5 rounded-xl border border-stone-300 hover:bg-stone-100 text-stone-800 font-bold text-sm transition-colors"
+              >
+                Bekijk Mijn Bestellingen
+              </Link>
+            )}
           </div>
         </div>
       </div>
@@ -149,9 +205,32 @@ function CheckoutContent() {
   const handleCheckoutSubmit = async (e: React.FormEvent<HTMLFormElement>) => {
     e.preventDefault();
     setErrorMessage(null);
+    if (!acceptedTerms) {
+      setErrorMessage(
+        "U dient akkoord te gaan met de Algemene Voorwaarden en het Retourbeleid om uw bestelling af te ronden."
+      );
+      return;
+    }
     setIsSubmitting(true);
 
     try {
+      let activeUser = user;
+
+      // Indien klant koos voor "Account aanmaken tijdens afrekenen"
+      if (!activeUser && checkoutType === "create_account") {
+        if (accountPassword.length < 4) {
+          throw new Error(
+            "Kies een wachtwoord van minimaal 4 tekens voor uw nieuwe account."
+          );
+        }
+        activeUser = await signUp(name, email, accountPassword, {
+          streetAddress,
+          postalCode,
+          city,
+          country,
+        });
+      }
+
       const response = await fetch("/api/mollie/create-payment", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
@@ -183,13 +262,39 @@ function CheckoutContent() {
         );
       }
 
+      // Sla de bestelling op in Firestore (`kapendo_orders`) + verlaag voorraad
+      await recordOrder({
+        orderNumber: data.orderNumber,
+        checkoutMode: activeUser ? "account" : "guest",
+        userId: activeUser?.uid || null,
+        customer: {
+          name,
+          email,
+          streetAddress,
+          postalCode,
+          city,
+          country,
+          notes,
+        },
+        items: items.map((i) => ({
+          id: i.product.id,
+          name: i.product.name,
+          sku: i.product.sku,
+          priceEur: i.product.priceEur,
+          quantity: i.quantity,
+        })),
+        subtotalInclVat,
+        shippingCost,
+        grandTotal,
+        status: "nieuw",
+      });
+
       if (data.mode === "live_mollie" && data.checkoutUrl) {
         clearCart();
         window.location.href = data.checkoutUrl;
         return;
       }
 
-      // Sandbox / demo afhandeling
       clearCart();
       setCompletedOrder({
         orderNumber: data.orderNumber,
@@ -222,6 +327,128 @@ function CheckoutContent() {
         </h1>
       </div>
 
+      {/* Keuze: Als Gast afrekenen of met Account (alleen tonen wanneer nog niet ingelogd) */}
+      {!user ? (
+        <div className="mb-8 bg-white rounded-2xl border border-stone-200 p-6 shadow-sm space-y-4">
+          <h2 className="font-serif text-xl font-bold text-stone-900">
+            Hoe wilt u afrekenen?
+          </h2>
+          <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+            <button
+              type="button"
+              onClick={() => setCheckoutType("guest")}
+              className={`p-4 rounded-xl border text-left transition-all ${
+                checkoutType === "guest"
+                  ? "border-kapendo-emerald bg-emerald-50/50 ring-1 ring-kapendo-emerald"
+                  : "border-stone-200 hover:border-stone-300"
+              }`}
+            >
+              <span className="block font-bold text-sm text-stone-900">
+                1. Als gast afrekenen
+              </span>
+              <span className="block text-xs text-stone-600 mt-1">
+                Direct bestellen zonder account of wachtwoord.
+              </span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => setCheckoutType("create_account")}
+              className={`p-4 rounded-xl border text-left transition-all ${
+                checkoutType === "create_account"
+                  ? "border-kapendo-emerald bg-emerald-50/50 ring-1 ring-kapendo-emerald"
+                  : "border-stone-200 hover:border-stone-300"
+              }`}
+            >
+              <span className="block font-bold text-sm text-stone-900 flex items-center gap-1.5">
+                <UserPlus className="w-4 h-4 text-kapendo-emerald" />
+                <span>2. Nieuw account aanmaken</span>
+              </span>
+              <span className="block text-xs text-stone-600 mt-1">
+                Sla uw adres op en volg uw bestelling online.
+              </span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => setCheckoutType("login")}
+              className={`p-4 rounded-xl border text-left transition-all ${
+                checkoutType === "login"
+                  ? "border-kapendo-emerald bg-emerald-50/50 ring-1 ring-kapendo-emerald"
+                  : "border-stone-200 hover:border-stone-300"
+              }`}
+            >
+              <span className="block font-bold text-sm text-stone-900 flex items-center gap-1.5">
+                <UserCheck className="w-4 h-4 text-kapendo-emerald" />
+                <span>3. Bestaande klant inloggen</span>
+              </span>
+              <span className="block text-xs text-stone-600 mt-1">
+                Log in zodat uw adres direct wordt ingevuld.
+              </span>
+            </button>
+          </div>
+
+          {checkoutType === "login" && (
+            <div className="pt-3 border-t border-stone-100 flex flex-col sm:flex-row items-stretch sm:items-end gap-3">
+              <div className="flex-1">
+                <label
+                  htmlFor="inline-login-email"
+                  className="text-xs font-bold text-stone-700 block mb-1"
+                >
+                  E-mailadres
+                </label>
+                <input
+                  type="email"
+                  id="inline-login-email"
+                  value={loginEmail}
+                  onChange={(e) => setLoginEmail(e.target.value)}
+                  placeholder="naam@voorbeeld.nl"
+                  className="w-full rounded-lg border border-stone-300 px-3 py-2 text-sm"
+                />
+              </div>
+              <div className="flex-1">
+                <label
+                  htmlFor="inline-login-pass"
+                  className="text-xs font-bold text-stone-700 block mb-1"
+                >
+                  Wachtwoord
+                </label>
+                <input
+                  type="password"
+                  id="inline-login-pass"
+                  value={loginPass}
+                  onChange={(e) => setLoginPass(e.target.value)}
+                  placeholder="Wachtwoord"
+                  className="w-full rounded-lg border border-stone-300 px-3 py-2 text-sm"
+                />
+              </div>
+              <button
+                type="button"
+                onClick={handleInlineLogin}
+                className="px-5 py-2.5 rounded-lg bg-kapendo-charcoal text-white text-xs font-bold hover:bg-kapendo-forest"
+              >
+                Inloggen
+              </button>
+            </div>
+          )}
+        </div>
+      ) : (
+        <div className="mb-8 p-4 rounded-xl bg-emerald-50 border border-emerald-200 text-emerald-950 text-sm flex items-center justify-between">
+          <span className="flex items-center gap-2">
+            <UserCheck className="w-4 h-4 text-kapendo-emerald" />
+            <span>
+              U rekent af met uw account: <strong>{user.displayName}</strong> (
+              {user.email})
+            </span>
+          </span>
+          {authNotice && (
+            <span className="text-xs font-bold text-kapendo-emerald">
+              {authNotice}
+            </span>
+          )}
+        </div>
+      )}
+
       <form
         onSubmit={handleCheckoutSubmit}
         action="/api/mollie/create-payment"
@@ -235,7 +462,6 @@ function CheckoutContent() {
               1. Uw Gegevens &amp; Bezorgadres
             </h2>
 
-            {/* Enkel naamveld voor optimale autofill en internationale ondersteuning */}
             <div className="flex flex-col gap-1.5">
               <label
                 htmlFor="checkout-name"
@@ -303,125 +529,41 @@ function CheckoutContent() {
               </div>
             </div>
 
-            {/* Straat en huisnummer als flexibel textarea met street-address autocomplete */}
-            <div className="flex flex-col gap-1.5">
-              <label
-                htmlFor="checkout-street"
-                className="text-sm font-semibold text-stone-900"
-              >
-                Straatnaam en huisnummer{" "}
-                <span className="text-red-700" aria-hidden="true">
-                  *
-                </span>
-              </label>
-              <textarea
-                id="checkout-street"
-                name="streetAddress"
-                required
-                rows={2}
-                autoComplete="street-address"
-                value={streetAddress}
-                onChange={(e) => setStreetAddress(e.target.value)}
-                placeholder="Bijv. Voorbeeldstraat 12A"
-                className="form-input w-full rounded-lg border border-stone-400 px-3.5 py-2.5 text-stone-900"
-              />
-              <div className="error-msg text-xs text-red-700 font-medium">
-                <span role="img" aria-label="Fout">
-                  ❌
-                </span>{" "}
-                Vul uw straatnaam en huisnummer in.
-              </div>
-            </div>
-
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-5">
-              <div className="flex flex-col gap-1.5">
+            {!user && checkoutType === "create_account" && (
+              <div className="flex flex-col gap-1.5 p-4 rounded-xl bg-emerald-50/50 border border-emerald-200">
                 <label
-                  htmlFor="checkout-postal"
+                  htmlFor="checkout-new-password"
                   className="text-sm font-semibold text-stone-900"
                 >
-                  Postcode{" "}
-                  <span className="text-red-700" aria-hidden="true">
-                    *
-                  </span>
+                  Kies een wachtwoord voor uw nieuwe Kapendo account *
                 </label>
                 <input
-                  type="text"
-                  id="checkout-postal"
-                  name="postalCode"
+                  type="password"
+                  id="checkout-new-password"
                   required
-                  autoComplete="postal-code"
-                  enterKeyHint="next"
-                  value={postalCode}
-                  onChange={(e) => setPostalCode(e.target.value)}
-                  placeholder="1234 AB"
-                  className="form-input w-full rounded-lg border border-stone-400 px-3.5 py-2.5 text-stone-900"
+                  minLength={4}
+                  autoComplete="new-password"
+                  value={accountPassword}
+                  onChange={(e) => setAccountPassword(e.target.value)}
+                  placeholder="Minimaal 6 tekens"
+                  className="form-input w-full rounded-lg border border-stone-400 bg-white px-3.5 py-2.5 text-stone-900"
                 />
-                <div className="error-msg text-xs text-red-700 font-medium">
-                  <span role="img" aria-label="Fout">
-                    ❌
-                  </span>{" "}
-                  Vul uw postcode in.
-                </div>
               </div>
+            )}
 
-              <div className="flex flex-col gap-1.5">
-                <label
-                  htmlFor="checkout-city"
-                  className="text-sm font-semibold text-stone-900"
-                >
-                  Woonplaats{" "}
-                  <span className="text-red-700" aria-hidden="true">
-                    *
-                  </span>
-                </label>
-                <input
-                  type="text"
-                  id="checkout-city"
-                  name="city"
-                  required
-                  autoComplete="address-level2"
-                  enterKeyHint="next"
-                  value={city}
-                  onChange={(e) => setCity(e.target.value)}
-                  placeholder="Woonplaats"
-                  className="form-input w-full rounded-lg border border-stone-400 px-3.5 py-2.5 text-stone-900"
-                />
-                <div className="error-msg text-xs text-red-700 font-medium">
-                  <span role="img" aria-label="Fout">
-                    ❌
-                  </span>{" "}
-                  Vul uw woonplaats in.
-                </div>
-              </div>
-            </div>
-
-            {/* Landkeuze als radio buttons (2 opties) */}
-            <fieldset className="space-y-2">
-              <legend className="text-sm font-semibold text-stone-900">
-                Land
-              </legend>
-              <div className="flex flex-wrap gap-4 pt-1">
-                {["Nederland", "België"].map((land) => (
-                  <div key={land} className="flex items-center gap-2">
-                    <input
-                      type="radio"
-                      id={`country-${land}`}
-                      name="country"
-                      value={land}
-                      checked={country === land}
-                      onChange={(e) => setCountry(e.target.value)}
-                      className="w-4 h-4 accent-kapendo-emerald"
-                    />
-                    <label
-                      htmlFor={`country-${land}`}
-                      className="text-sm font-medium text-stone-800 cursor-pointer"
-                    >
-                      {land}
-                    </label>
-                  </div>
-                ))}
-              </div>
-            </fieldset>
+            {/* Automatische Nederlandse Postcode + Huisnummer & Straatzoeker (PDOK Kadaster) */}
+            <DutchAddressFields
+              streetAddress={streetAddress}
+              postalCode={postalCode}
+              city={city}
+              country={country}
+              onChange={(fields) => {
+                setStreetAddress(fields.streetAddress);
+                setPostalCode(fields.postalCode);
+                setCity(fields.city);
+                setCountry(fields.country);
+              }}
+            />
 
             <div className="flex flex-col gap-1.5">
               <label
@@ -442,7 +584,6 @@ function CheckoutContent() {
             </div>
           </div>
 
-          {/* Betaalmethode (Mollie) */}
           <div className="bg-white rounded-2xl border border-stone-200 p-6 sm:p-8 shadow-sm space-y-4">
             <h2 className="font-serif text-2xl font-bold text-stone-900 border-b border-stone-100 pb-3">
               2. Betaalmethode (via Mollie)
@@ -517,47 +658,69 @@ function CheckoutContent() {
           </h2>
 
           <ul className="divide-y divide-stone-100 max-h-72 overflow-y-auto pr-1">
-            {items.map(({ product, quantity }) => (
-              <li
-                key={product.id}
-                className="py-3 flex items-start justify-between gap-3 text-sm"
-              >
-                <div>
-                  <p className="font-semibold text-stone-900">{product.name}</p>
-                  <p className="text-xs text-stone-500">
-                    Aantal: {quantity} &times; {formatEur(product.priceEur)}
-                  </p>
-                </div>
-                <span className="font-bold text-stone-900 shrink-0">
-                  {formatEur(product.priceEur * quantity)}
-                </span>
-              </li>
-            ))}
+            {items.map(({ product, quantity }) => {
+              const unitExcl = calcExclVat(product.priceEur);
+              const lineIncl = product.priceEur * quantity;
+              const lineExcl = unitExcl * quantity;
+              return (
+                <li
+                  key={product.id}
+                  className="py-3 flex items-start justify-between gap-3 text-sm"
+                >
+                  <div>
+                    <p className="font-semibold text-stone-900">
+                      {product.name}
+                    </p>
+                    <p className="text-xs text-stone-600 mt-0.5">
+                      Aantal: {quantity} &times; {formatEur(product.priceEur)}{" "}
+                      incl. btw ({formatEur(unitExcl)} excl. btw)
+                    </p>
+                  </div>
+                  <div className="text-right shrink-0">
+                    <span className="block font-bold text-stone-900">
+                      {formatEur(lineIncl)}
+                    </span>
+                    <span className="block text-[11px] font-medium text-stone-500">
+                      {formatEur(lineExcl)} excl. btw
+                    </span>
+                  </div>
+                </li>
+              );
+            })}
           </ul>
 
           <dl className="space-y-2.5 text-sm border-t border-stone-200 pt-4">
-            <div className="flex justify-between text-stone-600">
-              <dt>Subtotaal</dt>
+            <div className="flex justify-between text-stone-700">
+              <dt>Artikelen excl. btw</dt>
               <dd className="font-semibold text-stone-900">
-                {formatEur(subtotalInclVat)}
+                {formatEur(productsExclVat)}
               </dd>
             </div>
-            <div className="flex justify-between text-stone-600">
+            <div className="flex justify-between text-xs text-stone-500">
+              <dt>Artikelen incl. 21% btw</dt>
+              <dd>{formatEur(subtotalInclVat)}</dd>
+            </div>
+            <div className="flex justify-between text-stone-700 pt-2 border-t border-stone-100">
               <dt>Verzendkosten</dt>
               <dd className="font-semibold text-stone-900">
                 {shippingCost === 0 ? (
                   <span className="text-kapendo-emerald">Gratis</span>
                 ) : (
-                  formatEur(shippingCost)
+                  <span>
+                    {formatEur(shippingCost)}{" "}
+                    <span className="text-xs font-normal text-stone-500">
+                      ({formatEur(shippingExclVat)} excl. btw)
+                    </span>
+                  </span>
                 )}
               </dd>
             </div>
-            <div className="flex justify-between text-xs text-stone-500 pt-2 border-t border-stone-100">
-              <dt>Totaal excl. btw</dt>
+            <div className="flex justify-between text-xs font-medium text-stone-600 pt-2 border-t border-stone-200">
+              <dt>Totaal exclusief btw (artikelen + verzending)</dt>
               <dd>{formatEur(subtotalExclVat)}</dd>
             </div>
-            <div className="flex justify-between text-xs text-stone-500">
-              <dt>Inbegrepen btw ({siteConfig.vatRatePercent}%)</dt>
+            <div className="flex justify-between text-xs font-medium text-stone-600">
+              <dt>Totaal btw ({siteConfig.vatRatePercent}%)</dt>
               <dd>{formatEur(vatAmount)}</dd>
             </div>
             <div className="flex justify-between items-baseline text-base pt-2 border-t border-stone-200">
@@ -581,7 +744,51 @@ function CheckoutContent() {
             </div>
           )}
 
-          {/* Betaalknop met exact bedrag volgens modern-web-guidance forms */}
+          {/* Verplichte Wettelijke Akkoordverklaring (ACM / Burgerlijk Wetboek) */}
+          <div className="p-3.5 rounded-xl bg-stone-50 border border-stone-200">
+            <div className="flex items-start gap-2.5">
+              <input
+                type="checkbox"
+                id="accept-terms-checkbox"
+                name="acceptedTerms"
+                required
+                checked={acceptedTerms}
+                onChange={(e) => setAcceptedTerms(e.target.checked)}
+                className="w-4 h-4 mt-0.5 accent-kapendo-emerald shrink-0 cursor-pointer"
+              />
+              <label
+                htmlFor="accept-terms-checkbox"
+                className="text-xs text-stone-700 leading-relaxed cursor-pointer"
+              >
+                Ik ga akkoord met de{" "}
+                <Link
+                  href="/algemene-voorwaarden"
+                  target="_blank"
+                  className="underline font-bold text-stone-900"
+                >
+                  algemene voorwaarden
+                </Link>{" "}
+                (inclusief het{" "}
+                <Link
+                  href="/retourbeleid"
+                  target="_blank"
+                  className="underline font-semibold text-stone-800"
+                >
+                  retourbeleid
+                </Link>{" "}
+                en de{" "}
+                <Link
+                  href="/privacy"
+                  target="_blank"
+                  className="underline font-semibold text-stone-800"
+                >
+                  privacyverklaring
+                </Link>
+                ). <span className="text-red-700 font-bold">*</span>
+              </label>
+            </div>
+          </div>
+
           <button
             type="submit"
             disabled={isSubmitting}
@@ -594,26 +801,13 @@ function CheckoutContent() {
             <span>
               {isSubmitting
                 ? "Betaalsessie starten..."
-                : `Betaal ${formatEur(grandTotal)} veilig via Mollie`}
+                : `Bestelling plaatsen & Betaal ${formatEur(grandTotal)}`}
             </span>
           </button>
 
-          <p className="text-xs text-stone-500 leading-relaxed">
-            Door uw bestelling af te ronden gaat u akkoord met ons{" "}
-            <Link
-              href="/retourbeleid"
-              className="underline font-medium text-stone-700"
-            >
-              retourbeleid (14 dagen bedenktijd)
-            </Link>{" "}
-            en onze{" "}
-            <Link
-              href="/privacy"
-              className="underline font-medium text-stone-700"
-            >
-              privacyverklaring
-            </Link>
-            .
+          <p className="text-[11px] text-center text-stone-500 font-medium">
+            Bestelling met betalingsverplichting &bull; Veilig afrekenen via
+            Mollie (iDEAL / Bancontact)
           </p>
 
           <div className="flex items-center gap-2 text-xs text-stone-600 bg-stone-50 p-3 rounded-lg border border-stone-200">

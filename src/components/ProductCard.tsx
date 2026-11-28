@@ -4,7 +4,7 @@ import React, { useState } from "react";
 import Link from "next/link";
 import { ShoppingBag, Check, Ruler, ArrowRight } from "lucide-react";
 import { Product, formatBoormaat } from "@/data/products";
-import { useCart, formatEur } from "@/context/CartContext";
+import { useCart, formatEur, calcExclVat } from "@/context/CartContext";
 import { SafeProductImage } from "./SafeProductImage";
 
 interface ProductCardProps {
@@ -59,10 +59,17 @@ export function ProductCard({ product, priority = false }: ProductCardProps) {
         <div className="space-y-2">
           <div className="flex items-center justify-between gap-2 text-xs">
             <span className="font-mono text-stone-500">{product.sku}</span>
-            <span className="inline-flex items-center gap-1 text-emerald-800 font-medium bg-emerald-50 px-2 py-0.5 rounded-full border border-emerald-200">
-              <span className="w-1.5 h-1.5 rounded-full bg-emerald-600" />
-              Op voorraad
-            </span>
+            {product.inStock && (product.stockCount ?? 25) > 0 ? (
+              <span className="inline-flex items-center gap-1 text-emerald-800 font-medium bg-emerald-50 px-2 py-0.5 rounded-full border border-emerald-200">
+                <span className="w-1.5 h-1.5 rounded-full bg-emerald-600" />
+                Op voorraad ({product.stockCount ?? 25})
+              </span>
+            ) : (
+              <span className="inline-flex items-center gap-1 text-red-800 font-medium bg-red-50 px-2 py-0.5 rounded-full border border-red-200">
+                <span className="w-1.5 h-1.5 rounded-full bg-red-600" />
+                Tijdelijk uitverkocht
+              </span>
+            )}
           </div>
 
           <h3 className="font-serif font-bold text-stone-900 text-lg leading-snug group-hover:text-kapendo-forest transition-colors">
@@ -95,11 +102,15 @@ export function ProductCard({ product, priority = false }: ProductCardProps) {
 
         <div className="pt-3 border-t border-stone-100 flex items-center justify-between gap-3">
           <div>
-            <span className="block text-xs text-stone-500">Prijs per stuk</span>
-            <span className="text-xl font-bold text-stone-900">
-              {formatEur(product.priceEur)}
+            <span className="block text-xl font-bold text-stone-900">
+              {formatEur(product.priceEur)}{" "}
+              <span className="text-[11px] font-normal text-stone-500">
+                incl. btw
+              </span>
             </span>
-            <span className="block text-[11px] text-stone-500">Incl. 21% btw</span>
+            <span className="block text-xs font-medium text-stone-500">
+              {formatEur(calcExclVat(product.priceEur))} excl. btw
+            </span>
           </div>
 
           <div className="flex items-center gap-2">
@@ -114,7 +125,8 @@ export function ProductCard({ product, priority = false }: ProductCardProps) {
             <button
               type="button"
               onClick={handleAddToCart}
-              className={`inline-flex items-center gap-1.5 px-3.5 py-2.5 rounded-lg text-sm font-semibold transition-all shadow-sm ${
+              disabled={!product.inStock || (product.stockCount ?? 25) <= 0}
+              className={`inline-flex items-center gap-1.5 px-3.5 py-2.5 rounded-lg text-sm font-semibold transition-all shadow-sm disabled:opacity-50 disabled:cursor-not-allowed ${
                 added
                   ? "bg-kapendo-emerald text-white"
                   : "bg-kapendo-charcoal hover:bg-kapendo-forest text-white"

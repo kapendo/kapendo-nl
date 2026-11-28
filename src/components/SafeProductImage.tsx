@@ -54,18 +54,33 @@ export function SafeProductImage({
     );
   }
 
+  const isDataOrRemote =
+    src.startsWith("data:") ||
+    src.startsWith("http://") ||
+    src.startsWith("https://");
+
   return (
     <div className={`relative overflow-hidden bg-stone-100 ${className}`}>
-      <Image
-        src={src}
-        alt={alt}
-        fill
-        sizes="(max-width: 768px) 100vw, (max-width: 1200px) 50vw, 33vw"
-        priority={priority}
-        {...(priority ? { fetchPriority: "high" } : {})}
-        className={`transition-transform duration-300 ${imgClassName}`}
-        onError={() => setHasError(true)}
-      />
+      {isDataOrRemote ? (
+        // eslint-disable-next-line @next/next/no-img-element
+        <img
+          src={src}
+          alt={alt}
+          className={`w-full h-full transition-transform duration-300 ${imgClassName}`}
+          onError={() => setHasError(true)}
+        />
+      ) : (
+        <Image
+          src={src}
+          alt={alt}
+          fill
+          sizes="(max-width: 768px) 100vw, (max-width: 1200px) 50vw, 33vw"
+          priority={priority}
+          {...(priority ? { fetchPriority: "high" } : {})}
+          className={`transition-transform duration-300 ${imgClassName}`}
+          onError={() => setHasError(true)}
+        />
+      )}
     </div>
   );
 }

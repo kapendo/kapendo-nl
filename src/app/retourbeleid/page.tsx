@@ -1,8 +1,10 @@
 import React from "react";
 import type { Metadata } from "next";
 import Link from "next/link";
-import { RotateCcw, ShieldAlert, CheckCircle2, Mail } from "lucide-react";
+import { RotateCcw, ShieldAlert, CheckCircle2, Mail, FileText } from "lucide-react";
 import { siteConfig } from "@/config/site";
+import { ProtectedLegalEmail } from "@/components/ProtectedLegalEmail";
+import { ProtectedLegalNumber } from "@/components/ProtectedLegalNumber";
 
 export const metadata: Metadata = {
   title: "Verzending & Retourbeleid (Herroepingsrecht)",
@@ -132,16 +134,17 @@ export default function RetourbeleidPage() {
 
           <ol className="space-y-3 text-sm text-stone-700 list-decimal list-inside">
             <li>
-              Stuur binnen 14 dagen na ontvangst een e-mail naar{" "}
-              <strong className="text-stone-900">
-                {siteConfig.contactEmail}
-              </strong>{" "}
-              (of gebruik ons{" "}
-              <Link href="/contact" className="underline font-semibold">
-                contactformulier
-              </Link>
-              ) onder vermelding van uw bestelnummer en welke artikelen u wilt
-              retourneren.
+              Meld uw retourzending binnen 14 dagen na ontvangst eenvoudig aan
+              via ons{" "}
+              <Link
+                href="/contact"
+                className="underline font-semibold text-stone-900"
+              >
+                online contactformulier
+              </Link>{" "}
+              (of via ons wettelijk contactadres:{" "}
+              <ProtectedLegalEmail />) onder vermelding van uw bestelnummer en
+              welke artikelen u wilt retourneren.
             </li>
             <li>
               U ontvangt van ons per e-mail een retourbevestiging met het
@@ -163,6 +166,47 @@ export default function RetourbeleidPage() {
               Mollie) waarmee u heeft betaald.
             </li>
           </ol>
+        </article>
+
+        {/* 4. Wettelijk Europees Modelformulier voor Herroeping */}
+        <article className="bg-white rounded-2xl border border-stone-200 p-6 sm:p-8 shadow-sm space-y-4">
+          <div className="flex items-center gap-3">
+            <div className="w-10 h-10 rounded-xl bg-stone-100 text-stone-900 flex items-center justify-center shrink-0">
+              <FileText className="w-5 h-5" aria-hidden="true" />
+            </div>
+            <h2 className="font-serif text-2xl font-bold text-stone-900">
+              4. Wettelijk Modelformulier voor Herroeping
+            </h2>
+          </div>
+
+          <p className="text-xs sm:text-sm text-stone-600">
+            (Dit formulier alleen invullen en terugzenden via ons{" "}
+            <Link href="/contact" className="underline font-semibold">
+              online contactformulier
+            </Link>{" "}
+            wanneer u de overeenkomst wilt herroepen)
+          </p>
+
+          <div className="p-5 rounded-xl bg-stone-50 border border-stone-200 text-xs sm:text-sm text-stone-800 space-y-2 font-mono">
+            <p>
+              <strong>Aan:</strong> {siteConfig.businessAddress.companyName} (
+              {siteConfig.businessAddress.department}) &bull; KvK:{" "}
+              <ProtectedLegalNumber type="kvk" />
+            </p>
+            <p>
+              — Ik/Wij (*) deel/delen (*) u hierbij mede dat ik/wij (*) onze
+              overeenkomst betreffende de verkoop van de volgende goederen
+              herroep/herroepen (*):
+            </p>
+            <p>— Besteld op (*) / Ontvangen op (*): [Datum invullen]</p>
+            <p>— Bestelnummer: [KAP-ORD-...]</p>
+            <p>— Naam/Namen consument(en): [Uw naam]</p>
+            <p>— Adres consument(en): [Uw adres, postcode en woonplaats]</p>
+            <p>— Datum: [Datum]</p>
+            <p className="text-[11px] text-stone-500 pt-1">
+              (*) Doorhalen wat niet van toepassing is.
+            </p>
+          </div>
         </article>
       </section>
     </div>

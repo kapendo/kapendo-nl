@@ -20,8 +20,11 @@ interface CartContextValue {
   totalItemsCount: number;
   subtotalInclVat: number;
   subtotalExclVat: number;
-  vatAmount: number;
+  productsExclVat: number;
+  productsVatAmount: number;
   shippingCost: number;
+  shippingExclVat: number;
+  vatAmount: number;
   grandTotal: number;
   isHydrated: boolean;
   addItem: (product: Product, quantity?: number) => void;
@@ -115,8 +118,12 @@ export function CartProvider({ children }: { children: React.ReactNode }) {
         ? 0
         : siteConfig.shipping.standardCostEur;
 
-    const grandTotal = subtotalInclVat + shippingCost;
     const vatDivisor = 1 + siteConfig.vatRatePercent / 100;
+    const productsExclVat = subtotalInclVat / vatDivisor;
+    const productsVatAmount = subtotalInclVat - productsExclVat;
+    const shippingExclVat = shippingCost / vatDivisor;
+
+    const grandTotal = subtotalInclVat + shippingCost;
     const subtotalExclVat = grandTotal / vatDivisor;
     const vatAmount = grandTotal - subtotalExclVat;
 
@@ -124,8 +131,11 @@ export function CartProvider({ children }: { children: React.ReactNode }) {
       totalItemsCount,
       subtotalInclVat,
       subtotalExclVat,
-      vatAmount,
+      productsExclVat,
+      productsVatAmount,
       shippingCost,
+      shippingExclVat,
+      vatAmount,
       grandTotal,
     };
   }, [items]);
@@ -160,4 +170,8 @@ export function formatEur(amount: number): string {
     style: "currency",
     currency: "EUR",
   }).format(amount);
+}
+
+export function calcExclVat(amountInclVat: number): number {
+  return amountInclVat / (1 + siteConfig.vatRatePercent / 100);
 }

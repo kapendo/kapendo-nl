@@ -2,11 +2,17 @@ import React from "react";
 import type { Metadata } from "next";
 import { ShieldCheck, Lock, Cookie, FileCheck } from "lucide-react";
 import { siteConfig } from "@/config/site";
+import { ProtectedLegalEmail } from "@/components/ProtectedLegalEmail";
+import { ProtectedLegalNumber } from "@/components/ProtectedLegalNumber";
 
 export const metadata: Metadata = {
   title: "Privacy & Cookieverklaring",
   description:
     "Privacy- en cookieverklaring van Kapendo.nl conform de AVG (GDPR). Geen reclame-trackers of onnodige cookies.",
+  robots: {
+    index: false,
+    follow: false,
+  },
 };
 
 export default function PrivacyPage() {
@@ -43,11 +49,17 @@ export default function PrivacyPage() {
           <p className="text-sm sm:text-base text-stone-700 leading-relaxed">
             <strong>{siteConfig.businessAddress.companyName}</strong> (actief in{" "}
             {siteConfig.region}, ingeschreven bij de Kamer van Koophandel onder{" "}
-            <span className="font-mono">{siteConfig.legal.kvkNumber}</span>) is
-            verantwoordelijk voor de verwerking van persoonsgegevens zoals
+            <ProtectedLegalNumber
+              type="kvk"
+              className="text-stone-900 font-semibold"
+            />
+            ) is verantwoordelijk voor de verwerking van persoonsgegevens zoals
             weergegeven in deze privacyverklaring. Voor alle vragen over uw
-            privacy kunt u ons bereiken via{" "}
-            <strong>{siteConfig.contactEmail}</strong>.
+            privacy kunt u ons bereiken via het{" "}
+            <a href="/contact" className="underline font-semibold text-stone-900">
+              online contactformulier
+            </a>{" "}
+            of ons wettelijk contactadres: <ProtectedLegalEmail />.
           </p>
         </article>
 
@@ -142,8 +154,12 @@ export default function PrivacyPage() {
           <p className="text-sm sm:text-base text-stone-700 leading-relaxed">
             U heeft te allen tijde het recht om uw persoonsgegevens in te zien,
             te laten corrigeren of te laten verwijderen (voor zover dit niet in
-            strijd is met de wettelijke fiscale bewaarplicht). Stuur hiervoor
-            een bericht naar <strong>{siteConfig.contactEmail}</strong>.
+            strijd is met de wettelijke fiscale bewaarplicht). Dien hiervoor een
+            verzoek in via ons{" "}
+            <a href="/contact" className="underline font-semibold text-stone-900">
+              contactformulier
+            </a>
+            .
           </p>
         </article>
       </section>

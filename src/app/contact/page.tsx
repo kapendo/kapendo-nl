@@ -3,6 +3,7 @@ import type { Metadata } from "next";
 import { Mail, MapPin, ShieldCheck, Clock } from "lucide-react";
 import { QuoteForm } from "@/components/QuoteForm";
 import { siteConfig } from "@/config/site";
+import { ProtectedLegalNumber } from "@/components/ProtectedLegalNumber";
 
 export const metadata: Metadata = {
   title: "Contact & Offerte Aanvragen",
@@ -45,14 +46,15 @@ export default function ContactPage() {
                   </div>
                   <div>
                     <dt className="font-bold text-stone-900">
-                      Zakelijk E-mailadres
+                      Direct Online Contact &amp; Klantenservice
                     </dt>
                     <dd className="text-stone-700 mt-0.5 font-medium">
-                      {siteConfig.contactEmail}
+                      Via het contact- en offerteformulier op deze pagina
                     </dd>
                     <dd className="text-xs text-stone-500 mt-0.5">
-                      Gebruik bij voorkeur het formulier hiernaast zodat wij
-                      direct over alle projectgegevens beschikken.
+                      Om spam te voorkomen werken wij met een direct beveiligd
+                      contactformulier. Uw bericht komt rechtstreeks binnen bij
+                      onze keuken- en meubelbeslagspecialist.
                     </dd>
                   </div>
                 </div>
@@ -106,15 +108,17 @@ export default function ContactPage() {
                 </div>
                 <div className="flex justify-between">
                   <span>KvK-nummer:</span>
-                  <span className="font-mono text-stone-900">
-                    {siteConfig.legal.kvkNumber}
-                  </span>
+                  <ProtectedLegalNumber
+                    type="kvk"
+                    className="text-stone-900 font-semibold"
+                  />
                 </div>
                 <div className="flex justify-between">
                   <span>Btw-identificatienummer:</span>
-                  <span className="font-mono text-stone-900">
-                    {siteConfig.legal.btwNumber}
-                  </span>
+                  <ProtectedLegalNumber
+                    type="btw"
+                    className="text-stone-900 font-semibold"
+                  />
                 </div>
               </div>
             </div>

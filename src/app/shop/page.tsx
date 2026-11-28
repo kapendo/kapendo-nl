@@ -13,15 +13,16 @@ import {
   Truck,
 } from "lucide-react";
 import {
-  products,
   PRODUCT_CATEGORIES,
   ProductCategory,
 } from "@/data/products";
 import { ProductCard } from "@/components/ProductCard";
 import { useCart, formatEur } from "@/context/CartContext";
+import { useStore } from "@/context/StoreContext";
 import { siteConfig } from "@/config/site";
 
 function ShopCatalogContent() {
+  const { products } = useStore();
   const searchParams = useSearchParams();
   const initialCategoryParam = searchParams.get("categorie");
 
@@ -48,7 +49,7 @@ function ShopCatalogContent() {
     const set = new Set<string>();
     products.forEach((p) => set.add(p.finish));
     return ["Alle", ...Array.from(set)];
-  }, []);
+  }, [products]);
 
   const filteredProducts = useMemo(() => {
     return products.filter((product) => {
@@ -66,7 +67,7 @@ function ShopCatalogContent() {
 
       return matchesCategory && matchesFinish && matchesSearch;
     });
-  }, [selectedCategory, selectedFinish, searchQuery]);
+  }, [products, selectedCategory, selectedFinish, searchQuery]);
 
   const resetFilters = () => {
     setSelectedCategory("Alle");

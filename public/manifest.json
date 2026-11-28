@@ -1,0 +1,19 @@
+{
+  "name": "Kapendo Beheer & Webshop",
+  "short_name": "Kapendo App",
+  "description": "Mobiele beheer-app voor Kapendo.nl: producten fotograferen, voorraad aanpassen en bestellingen beheren.",
+  "start_url": "/admin",
+  "scope": "/",
+  "display": "standalone",
+  "orientation": "portrait",
+  "background_color": "#111618",
+  "theme_color": "#111618",
+  "icons": [
+    {
+      "src": "/icons/kapendo-icon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any maskable"
+    }
+  ]
+}
