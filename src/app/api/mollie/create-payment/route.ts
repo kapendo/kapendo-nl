@@ -56,6 +56,20 @@ export async function POST(request: Request) {
     const mollieApiKey = process.env.MOLLIE_API_KEY;
     const siteUrl =
       process.env.NEXT_PUBLIC_SITE_URL || "http://localhost:3000";
+    // Verkoop- en bestelnotificaties gaan naar de geconfigureerde order-inbox
+    const salesNotificationEmail =
+      process.env.ORDER_NOTIFICATION_EMAIL ||
+      Buffer.from("c2VsaW1Aa2FwZW5kby5ubA==", "base64").toString("utf-8");
+
+    console.info("[Kapendo Bestelling / Verkoop Notificatie]", {
+      orderNumber,
+      notifyTo: salesNotificationEmail,
+      customerName: customer.name,
+      customerEmail: customer.email,
+      city: customer.city,
+      grandTotalEur: grandTotal.toFixed(2),
+      itemCount: items.length,
+    });
 
     // Als er nog geen echte MOLLIE_API_KEY is ingesteld, geef een duidelijke demo/simulatie-respons terug
     if (

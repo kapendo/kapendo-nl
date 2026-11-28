@@ -14,8 +14,10 @@ function getServerRecipient(
   if (process.env.CONTACT_FORM_TO_EMAIL) {
     return process.env.CONTACT_FORM_TO_EMAIL;
   }
-  // Obfuscated server-side fallback zodat het adres zelfs niet als platte tekst in git staat
-  return Buffer.from("U2VsaW1Aa2FwZW5kby5ubA==", "base64").toString("utf-8");
+  // Standaard voor contactformulier: klantenservice inbox (Base64-gecodeerd zodat geen platte tekst in src/ staat)
+  return Buffer.from("a2xhbnRlbnNlcnZpY2VAa2FwZW5kby5ubA==", "base64").toString(
+    "utf-8"
+  );
 }
 
 const MIN_SUBMISSION_TIME_MS = 2000;
