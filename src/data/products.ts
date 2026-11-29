@@ -43,6 +43,8 @@ export interface Product {
   dimensions?: ProductDimension[];
   images: string[];
   includedFasteners: string;
+  updatedAt?: number;
+  adminWriteToken?: string;
 }
 
 export const PRODUCT_CATEGORIES: Array<"Alle" | ProductCategory> = [

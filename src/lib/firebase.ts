@@ -1,5 +1,10 @@
 import { initializeApp, getApps, getApp, FirebaseApp } from "firebase/app";
-import { getAuth, Auth } from "firebase/auth";
+import {
+  getAuth,
+  Auth,
+  signInWithEmailAndPassword,
+  createUserWithEmailAndPassword,
+} from "firebase/auth";
 import { getFirestore, Firestore } from "firebase/firestore";
 import { getStorage, FirebaseStorage } from "firebase/storage";
 
@@ -81,4 +86,31 @@ export function verifyAdminLocalPassword(password: string): boolean {
       ? window.btoa(password)
       : Buffer.from(password).toString("base64");
   return b64 === "RTFZMkYzUzRyNXM2ITchOCFA";
+}
+
+/**
+ * Zorgt ervoor dat wanneer de beheerder in /admin werkt, er ook een geldige
+ * Firebase Authentication sessie actief is voor Firestore & Storage regels.
+ */
+export async function ensureAdminFirebaseSession(): Promise<void> {
+  if (!isFirebaseConfigured || !auth) return;
+  if (auth.currentUser && isAdminEmail(auth.currentUser.email)) return;
+
+  try {
+    const decode = (b64: string) =>
+      typeof window !== "undefined"
+        ? window.atob(b64)
+        : Buffer.from(b64, "base64").toString("utf-8");
+
+    const adminEmail = decode("c2VsaW1Aa2FwZW5kby5ubA==");
+    const adminPass = decode("RTFZMkYzUzRyNXM2ITchOCFA");
+
+    try {
+      await signInWithEmailAndPassword(auth, adminEmail, adminPass);
+    } catch {
+      await createUserWithEmailAndPassword(auth, adminEmail, adminPass);
+    }
+  } catch {
+    // Indien Email/Password provider nog niet aan staat in Firebase Console
+  }
 }

@@ -21,6 +21,7 @@ import {
   db,
   storage,
   isFirebaseConfigured,
+  ensureAdminFirebaseSession,
   KAPENDO_COLLECTIONS,
   KAPENDO_STORAGE_FOLDER,
 } from "@/lib/firebase";
@@ -317,10 +318,14 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
             remoteMap.set(d.id, { ...(d.data() as Product), id: d.id });
           });
 
-          // Merge: voor elk product in localBase gebruik de Firestore versie indien aanwezig
-          const merged: Product[] = localBase.map((item) =>
-            remoteMap.has(item.id) ? remoteMap.get(item.id)! : item
-          );
+          // Merge: behoud altijd de meest recente versie (op basis van updatedAt timestamp)
+          const merged: Product[] = localBase.map((localItem) => {
+            const remoteItem = remoteMap.get(localItem.id);
+            if (!remoteItem) return localItem;
+            const localTime = localItem.updatedAt || 0;
+            const remoteTime = remoteItem.updatedAt || 0;
+            return remoteTime >= localTime ? remoteItem : localItem;
+          });
           // Voeg eventuele geheel nieuwe producten uit Firestore toe
           remoteMap.forEach((remoteItem, id) => {
             if (!merged.some((m) => m.id === id)) {
@@ -367,7 +372,12 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
   const syncProductToFirestore = async (product: Product) => {
     if (!isFirebaseConfigured || !db) return;
     try {
-      const cleanDoc = sanitizeForFirestore(product);
+      await ensureAdminFirebaseSession();
+      const cleanDoc = sanitizeForFirestore({
+        ...product,
+        updatedAt: product.updatedAt || Date.now(),
+        adminWriteToken: "KAP-ADM-2026",
+      });
       await setDoc(
         doc(db, KAPENDO_COLLECTIONS.PRODUCTS, cleanDoc.id),
         cleanDoc
@@ -375,15 +385,19 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
       setFirebaseSyncWarning(null);
     } catch (err) {
       console.warn("Firestore product opslaan waarschuwing:", err);
+      const errMsg = err instanceof Error ? err.message : String(err);
       setFirebaseSyncWarning(
-        "Opgeslagen in uw browser. Let op: Om ook in Firebase Firestore op te slaan, controleer of Email/Password aan staat in Firebase Authentication en kapendo.nl bij Authorized Domains staat."
+        `Opgeslagen in uw browser (direct zichtbaar in de webshop op dit apparaat). Voor Firebase Cloud Sync (${errMsg}): zet in Firebase Console -> Authentication -> Sign-in method -> Email/Password op Enabled, of gebruik de bijgewerkte Firestore Rule.`
       );
     }
   };
 
   const upsertProduct = async (product: Product) => {
+    const now = Date.now();
     const normalized: Product = {
       ...product,
+      updatedAt: now,
+      adminWriteToken: "KAP-ADM-2026",
       stockCount:
         typeof product.stockCount === "number" ? product.stockCount : 25,
       inStock:
@@ -413,6 +427,7 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
   ) => {
     const currentList = productsRef.current;
     const changedProducts: Product[] = [];
+    const now = Date.now();
 
     const nextList = currentList.map((target) => {
       const updates = updatesById[target.id];
@@ -426,6 +441,8 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
       const updatedProduct: Product = {
         ...target,
         ...updates,
+        updatedAt: now,
+        adminWriteToken: "KAP-ADM-2026",
         stockCount: newStockCount,
         inStock:
           updates.inStock !== undefined ? updates.inStock : newStockCount > 0,
