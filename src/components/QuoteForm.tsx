@@ -6,30 +6,55 @@ import { useStore } from "@/context/StoreContext";
 
 const PROJECT_TYPES = [
   {
+    id: "webshop-order",
+    value: "Webshop Bestelling / Vraag of Retour",
+    label: "Webshop Bestelling / Vraag of Retour",
+    isWebshop: true,
+  },
+  {
+    id: "advies",
+    value: "Productadvies / Boormaat & Meubelbeslag",
+    label: "Productadvies / Boormaat & Meubelbeslag",
+    isWebshop: true,
+  },
+  {
     id: "montage",
     value: "Keukenmontage (Nieuwe of IKEA keuken)",
     label: "Keukenmontage (Nieuwe of IKEA keuken)",
+    isWebshop: false,
   },
   {
     id: "renovatie",
     value: "Keukenrenovatie & Nieuw Meubelbeslag",
     label: "Keukenrenovatie & Nieuw Meubelbeslag",
+    isWebshop: false,
   },
   {
     id: "maatwerk",
     value: "Maatwerk Kastenwand / Bijkeuken",
     label: "Maatwerk Kastenwand / Bijkeuken",
+    isWebshop: false,
   },
   {
-    id: "advies",
-    value: "Advies / Grote partij meubelbeslag",
-    label: "Advies / Grote partij meubelbeslag",
+    id: "overig",
+    value: "Overige Vraag / Algemeen Contact",
+    label: "Overige Vraag / Algemeen Contact",
+    isWebshop: true,
   },
 ];
 
-export function QuoteForm() {
+export function QuoteForm({
+  defaultTopic = "montage",
+  mode = "quote",
+}: {
+  defaultTopic?: "webshop-order" | "advies" | "montage" | "renovatie" | "maatwerk" | "overig";
+  mode?: "quote" | "contact";
+} = {}) {
   const { recordQuote } = useStore();
-  const [projectType, setProjectType] = useState(PROJECT_TYPES[0].value);
+  const initialOption =
+    PROJECT_TYPES.find((t) => t.id === defaultTopic) || PROJECT_TYPES[0];
+  const [projectType, setProjectType] = useState(initialOption.value);
+  const [orderNumber, setOrderNumber] = useState("");
   const [name, setName] = useState("");
   const [email, setEmail] = useState("");
   const [postalCity, setPostalCity] = useState("");
@@ -177,6 +202,10 @@ export function QuoteForm() {
 
     setIsSubmitting(true);
 
+    const combinedNotes = orderNumber.trim()
+      ? `[Bestelnummer / Artikel: ${orderNumber.trim()}] ${dimensionsNotes.trim()}`
+      : dimensionsNotes.trim();
+
     try {
       const res = await fetch("/api/offerte", {
         method: "POST",
@@ -186,7 +215,7 @@ export function QuoteForm() {
           name,
           email,
           postalCity,
-          dimensionsNotes,
+          dimensionsNotes: combinedNotes,
           honeypot,
           formLoadedAt,
           elapsedMs,
@@ -202,7 +231,7 @@ export function QuoteForm() {
         );
       }
 
-      const refId = data.referenceId || "KAP-OFFERTE";
+      const refId = data.referenceId || "KAP-CONTACT";
       // Sla niet op in de database als de server een honeypot-bot stilzwijgend heeft afgevangen
       if (!honeypot && !data.silentlyRejected) {
         await recordQuote({
@@ -211,7 +240,7 @@ export function QuoteForm() {
           name: name.trim(),
           email: email.trim(),
           postalCity: postalCity.trim(),
-          dimensionsNotes: dimensionsNotes.trim(),
+          dimensionsNotes: combinedNotes,
         });
       }
       setSubmittedRef(refId);
@@ -265,6 +294,10 @@ export function QuoteForm() {
     );
   }
 
+  const activeOption =
+    PROJECT_TYPES.find((t) => t.value === projectType) || PROJECT_TYPES[0];
+  const isWebshopTopic = activeOption.isWebshop;
+
   return (
     <form
       onSubmit={handleSubmit}
@@ -278,10 +311,14 @@ export function QuoteForm() {
           id="offerte-form-heading"
           className="font-serif text-2xl font-bold text-stone-900"
         >
-          Vrijblijvende Offerte Aanvragen
+          {mode === "contact"
+            ? "Contact, Webshop Bestelling & Offerte"
+            : "Vrijblijvende Offerte & Contact"}
         </h3>
         <p className="text-sm text-stone-600 mt-1">
-          Beschrijf kort uw keukenproject of wensen. Velden met een{" "}
+          {mode === "contact"
+            ? "Kies uw onderwerp (bijv. een vraag over uw bestelling, retour, meubelbeslag of een keukenproject). Velden met een "
+            : "Beschrijf kort uw keukenproject of vraag over ons meubelbeslag. Velden met een "}
           <span className="text-red-700 font-semibold">*</span> zijn verplicht.
         </p>
       </div>
@@ -483,20 +520,47 @@ export function QuoteForm() {
         </div>
       </div>
 
-      {/* Afmetingen & Toelichting */}
+      {/* Optioneel Bestelnummer / Artikelnummer wanneer het om een Webshop Bestelling of Productvraag gaat */}
+      {isWebshopTopic && (
+        <div className="flex flex-col gap-1.5">
+          <label
+            htmlFor="quote-order-number"
+            className="text-sm font-semibold text-stone-900"
+          >
+            Bestelnummer of Artikelnummer{" "}
+            <span className="text-xs font-normal text-stone-500">
+              (optioneel, bijv. KAP-ORD-... of KAP-KG-0481)
+            </span>
+          </label>
+          <input
+            type="text"
+            id="quote-order-number"
+            name="orderNumber"
+            value={orderNumber}
+            onChange={(e) => setOrderNumber(e.target.value)}
+            placeholder="Bijv. KAP-ORD-123456 of naam van het artikel"
+            className="form-input w-full rounded-lg border border-stone-400 px-3.5 py-2.5 text-stone-900 placeholder:text-stone-400 focus-visible:outline focus-visible:outline-2 focus-visible:outline-kapendo-emerald"
+          />
+        </div>
+      )}
+
+      {/* Afmetingen / Bericht & Toelichting */}
       <div className="flex flex-col gap-1.5">
         <label
           htmlFor="quote-notes"
           className="text-sm font-semibold text-stone-900"
         >
-          Globale afmetingen, merk keuken &amp; wensen{" "}
+          {isWebshopTopic
+            ? "Uw vraag of bericht"
+            : "Globale afmetingen, merk keuken & wensen"}{" "}
           <span className="text-red-700" aria-hidden="true">
             *
           </span>
         </label>
         <span id="quote-notes-hint" className="text-xs text-stone-500">
-          Denk aan: opstelling (recht, L-vorm, eiland), aantal kasten, gewenste
-          uitvoerdatum of type meubelbeslag.
+          {isWebshopTopic
+            ? "Stel hier uw vraag over uw bestelling, retourzending, levertijd of boormaat."
+            : "Denk aan: opstelling (recht, L-vorm, eiland), aantal kasten, gewenste uitvoerdatum of type meubelbeslag."}
         </span>
         <textarea
           id="quote-notes"
@@ -506,14 +570,18 @@ export function QuoteForm() {
           aria-describedby="quote-notes-hint"
           value={dimensionsNotes}
           onChange={(e) => setDimensionsNotes(e.target.value)}
-          placeholder="Beschrijf hier uw project..."
+          placeholder={
+            isWebshopTopic
+              ? "Typ hier uw bericht of vraag..."
+              : "Beschrijf hier uw project..."
+          }
           className="form-input w-full rounded-lg border border-stone-400 px-3.5 py-2.5 text-stone-900 placeholder:text-stone-400 focus-visible:outline focus-visible:outline-2 focus-visible:outline-kapendo-emerald"
         />
         <div className="error-msg text-xs text-red-700 font-medium">
           <span role="img" aria-label="Fout">
             ❌
           </span>{" "}
-          Geef een korte toelichting op uw keukenproject.
+          Vul alstublieft uw bericht of toelichting in.
         </div>
       </div>
 
@@ -546,7 +614,11 @@ export function QuoteForm() {
         >
           <Send className="w-4 h-4 text-kapendo-goldLight" aria-hidden="true" />
           <span>
-            {isSubmitting ? "Aanvraag versturen..." : "Offerteaanvraag versturen"}
+            {isSubmitting
+              ? "Bericht versturen..."
+              : isWebshopTopic
+              ? "Bericht versturen"
+              : "Offerteaanvraag versturen"}
           </span>
         </button>
       </div>

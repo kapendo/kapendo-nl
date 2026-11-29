@@ -126,7 +126,7 @@ export default function ContactPage() {
 
           {/* Formulier */}
           <div className="lg:col-span-7">
-            <QuoteForm />
+            <QuoteForm defaultTopic="webshop-order" mode="contact" />
           </div>
         </div>
       </section>
