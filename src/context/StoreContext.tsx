@@ -6,6 +6,7 @@ import React, {
   useEffect,
   useState,
   useCallback,
+  useRef,
 } from "react";
 import {
   collection,
@@ -67,22 +68,28 @@ export interface KapendoQuote {
   status: "nieuw" | "beantwoord" | "afgerond";
 }
 
+export interface ProductQuickUpdate {
+  priceEur?: number;
+  stockCount?: number;
+  boormaatMm?: string | number | null;
+  inStock?: boolean;
+  featured?: boolean;
+}
+
 interface StoreContextValue {
   products: Product[];
   orders: KapendoOrder[];
   quotes: KapendoQuote[];
   isLoading: boolean;
   isUsingFirebase: boolean;
+  firebaseSyncWarning: string | null;
   upsertProduct: (product: Product) => Promise<void>;
   quickUpdateProduct: (
     productId: string,
-    updates: {
-      priceEur?: number;
-      stockCount?: number;
-      boormaatMm?: string | number | null;
-      inStock?: boolean;
-      featured?: boolean;
-    }
+    updates: ProductQuickUpdate
+  ) => Promise<void>;
+  bulkQuickUpdateProducts: (
+    updatesById: Record<string, ProductQuickUpdate>
   ) => Promise<void>;
   deleteProduct: (productId: string) => Promise<void>;
   seedInitialProductsToFirebase: () => Promise<number>;
@@ -108,9 +115,17 @@ interface StoreContextValue {
 
 const StoreContext = createContext<StoreContextValue | undefined>(undefined);
 
-const LS_PRODUCTS_KEY = "kapendo_store_products_v4";
+const LS_PRODUCTS_KEY = "kapendo_store_products_v5";
 const LS_ORDERS_KEY = "kapendo_store_orders_v1";
 const LS_QUOTES_KEY = "kapendo_store_quotes_v1";
+
+/**
+ * Verwijdert `undefined` velden uit een object voordat het naar Firestore wordt geschreven
+ * (Firestore weigert standaard documenten met `undefined` waarden).
+ */
+function sanitizeForFirestore<T>(obj: T): T {
+  return JSON.parse(JSON.stringify(obj));
+}
 
 /**
  * Comprimeert een afbeelding client-side op een HTML5 canvas en voert optioneel
@@ -128,7 +143,6 @@ async function compressImageClientSide(
     reader.onload = (e) => {
       const img = new window.Image();
       img.onload = () => {
-        // Standaard 4:3 studio canvas (1200 x 900)
         const targetW = maxWidth;
         const targetH = Math.round((maxWidth * 3) / 4);
         const canvas = document.createElement("canvas");
@@ -140,11 +154,9 @@ async function compressImageClientSide(
           return;
         }
 
-        // Vul met warm studio-alabaster (#F9F8F6)
         ctx.fillStyle = "#F9F8F6";
         ctx.fillRect(0, 0, targetW, targetH);
 
-        // Schaal de foto netjes gecentreerd binnen het 4:3 frame
         const scale = Math.min(
           targetW / Math.max(img.width, 1),
           targetH / Math.max(img.height, 1)
@@ -156,13 +168,11 @@ async function compressImageClientSide(
 
         ctx.drawImage(img, offsetX, offsetY, drawW, drawH);
 
-        // Automatische studio-retouche voor telefoonfoto's op een tafel/bureau
         if (autoStudioClean) {
           try {
             const imgData = ctx.getImageData(0, 0, targetW, targetH);
             const d = imgData.data;
 
-            // Schat de gemiddelde achtergrondhelderheid aan de randen
             let borderSum = 0;
             let borderCount = 0;
             for (let y = 0; y < targetH; y += 8) {
@@ -199,13 +209,11 @@ async function compressImageClientSide(
               let nb = Math.min(255, b * gain);
 
               if (ratio > 0.83 && chroma < 24) {
-                // Verzacht tafelachtergrond naar schoon #F9F8F6 studio-papier
                 const blend = Math.min(1, Math.max(0, (ratio - 0.83) / 0.13));
                 nr = nr * (1 - blend) + 249 * blend;
                 ng = ng * (1 - blend) + 248 * blend;
                 nb = nb * (1 - blend) + 246 * blend;
               } else {
-                // Versterk metaal- en houtcontrast van het product
                 const c = 1.1;
                 nr = Math.min(255, Math.max(0, (nr - 124) * c + 124));
                 ng = Math.min(255, Math.max(0, (ng - 124) * c + 124));
@@ -217,9 +225,7 @@ async function compressImageClientSide(
               d[i + 2] = Math.round(nb);
             }
             ctx.putImageData(imgData, 0, 0);
-          } catch {
-            // Behoud standaard afbeelding indien pixelbewerking niet mogelijk is
-          }
+          } catch {}
         }
 
         const dataUrl = canvas.toDataURL("image/jpeg", quality);
@@ -245,18 +251,23 @@ async function compressImageClientSide(
 
 export function StoreProvider({ children }: { children: React.ReactNode }) {
   const [products, setProducts] = useState<Product[]>(initialProducts);
+  const productsRef = useRef<Product[]>(initialProducts);
   const [orders, setOrders] = useState<KapendoOrder[]>([]);
   const [quotes, setQuotes] = useState<KapendoQuote[]>([]);
   const [isLoading, setIsLoading] = useState(true);
+  const [firebaseSyncWarning, setFirebaseSyncWarning] = useState<string | null>(
+    null
+  );
 
-  const saveLocalProducts = (list: Product[]) => {
+  const saveLocalProducts = useCallback((list: Product[]) => {
+    productsRef.current = list;
     setProducts(list);
     try {
       window.localStorage.setItem(LS_PRODUCTS_KEY, JSON.stringify(list));
     } catch {
       // Ignore storage quota
     }
-  };
+  }, []);
 
   const saveLocalOrders = (list: KapendoOrder[]) => {
     setOrders(list);
@@ -274,12 +285,16 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
 
   const loadData = useCallback(async () => {
     setIsLoading(true);
+    let localBase: Product[] = initialProducts;
+
     // 1. Laad eerst lokale cache indien aanwezig
     try {
       const lp = window.localStorage.getItem(LS_PRODUCTS_KEY);
       if (lp) {
         const parsed = JSON.parse(lp);
         if (Array.isArray(parsed) && parsed.length > 0) {
+          localBase = parsed;
+          productsRef.current = parsed;
           setProducts(parsed);
         }
       }
@@ -290,16 +305,30 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
     } catch {}
 
     // 2. Indien Firebase is geconfigureerd, haal live data op uit kapendo_* collecties
+    // en voeg deze samen met de bestaande producten zodat gedeeltelijke updates nooit andere producten wissen
     if (isFirebaseConfigured && db) {
       try {
         const prodSnap = await getDocs(
           collection(db, KAPENDO_COLLECTIONS.PRODUCTS)
         );
         if (!prodSnap.empty) {
-          const remoteProducts = prodSnap.docs.map(
-            (d) => ({ ...(d.data() as Product), id: d.id })
+          const remoteMap = new Map<string, Product>();
+          prodSnap.docs.forEach((d) => {
+            remoteMap.set(d.id, { ...(d.data() as Product), id: d.id });
+          });
+
+          // Merge: voor elk product in localBase gebruik de Firestore versie indien aanwezig
+          const merged: Product[] = localBase.map((item) =>
+            remoteMap.has(item.id) ? remoteMap.get(item.id)! : item
           );
-          setProducts(remoteProducts);
+          // Voeg eventuele geheel nieuwe producten uit Firestore toe
+          remoteMap.forEach((remoteItem, id) => {
+            if (!merged.some((m) => m.id === id)) {
+              merged.unshift(remoteItem);
+            }
+          });
+
+          saveLocalProducts(merged);
         }
 
         const ordSnap = await getDocs(
@@ -329,11 +358,28 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
       }
     }
     setIsLoading(false);
-  }, []);
+  }, [saveLocalProducts]);
 
   useEffect(() => {
     loadData();
   }, [loadData]);
+
+  const syncProductToFirestore = async (product: Product) => {
+    if (!isFirebaseConfigured || !db) return;
+    try {
+      const cleanDoc = sanitizeForFirestore(product);
+      await setDoc(
+        doc(db, KAPENDO_COLLECTIONS.PRODUCTS, cleanDoc.id),
+        cleanDoc
+      );
+      setFirebaseSyncWarning(null);
+    } catch (err) {
+      console.warn("Firestore product opslaan waarschuwing:", err);
+      setFirebaseSyncWarning(
+        "Opgeslagen in uw browser. Let op: Om ook in Firebase Firestore op te slaan, controleer of Email/Password aan staat in Firebase Authentication en kapendo.nl bij Authorized Domains staat."
+      );
+    }
+  };
 
   const upsertProduct = async (product: Product) => {
     const normalized: Product = {
@@ -346,63 +392,78 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
           : product.inStock,
     };
 
-    const next = products.some((p) => p.id === normalized.id)
-      ? products.map((p) => (p.id === normalized.id ? normalized : p))
-      : [normalized, ...products];
+    const currentList = productsRef.current;
+    const next = currentList.some((p) => p.id === normalized.id)
+      ? currentList.map((p) => (p.id === normalized.id ? normalized : p))
+      : [normalized, ...currentList];
     saveLocalProducts(next);
 
-    if (isFirebaseConfigured && db) {
-      await setDoc(
-        doc(db, KAPENDO_COLLECTIONS.PRODUCTS, normalized.id),
-        normalized
-      );
-    }
+    await syncProductToFirestore(normalized);
   };
 
   const quickUpdateProduct = async (
     productId: string,
-    updates: {
-      priceEur?: number;
-      stockCount?: number;
-      boormaatMm?: string | number | null;
-      inStock?: boolean;
-      featured?: boolean;
-    }
+    updates: ProductQuickUpdate
   ) => {
-    const target = products.find((p) => p.id === productId);
-    if (!target) return;
+    await bulkQuickUpdateProducts({ [productId]: updates });
+  };
 
-    const newStockCount =
-      updates.stockCount !== undefined
-        ? updates.stockCount
-        : target.stockCount ?? 25;
-    const updatedProduct: Product = {
-      ...target,
-      ...updates,
-      stockCount: newStockCount,
-      inStock:
-        updates.inStock !== undefined ? updates.inStock : newStockCount > 0,
-    };
+  const bulkQuickUpdateProducts = async (
+    updatesById: Record<string, ProductQuickUpdate>
+  ) => {
+    const currentList = productsRef.current;
+    const changedProducts: Product[] = [];
 
-    await upsertProduct(updatedProduct);
+    const nextList = currentList.map((target) => {
+      const updates = updatesById[target.id];
+      if (!updates) return target;
+
+      const newStockCount =
+        updates.stockCount !== undefined
+          ? updates.stockCount
+          : target.stockCount ?? 25;
+
+      const updatedProduct: Product = {
+        ...target,
+        ...updates,
+        stockCount: newStockCount,
+        inStock:
+          updates.inStock !== undefined ? updates.inStock : newStockCount > 0,
+      };
+      changedProducts.push(updatedProduct);
+      return updatedProduct;
+    });
+
+    saveLocalProducts(nextList);
+
+    for (const item of changedProducts) {
+      await syncProductToFirestore(item);
+    }
   };
 
   const deleteProduct = async (productId: string) => {
-    const next = products.filter((p) => p.id !== productId);
+    const next = productsRef.current.filter((p) => p.id !== productId);
     saveLocalProducts(next);
     if (isFirebaseConfigured && db) {
-      await deleteDoc(doc(db, KAPENDO_COLLECTIONS.PRODUCTS, productId));
+      try {
+        await deleteDoc(doc(db, KAPENDO_COLLECTIONS.PRODUCTS, productId));
+      } catch (err) {
+        console.warn("Kon product niet uit Firestore verwijderen:", err);
+      }
     }
   };
 
   const seedInitialProductsToFirebase = async (): Promise<number> => {
-    saveLocalProducts(initialProducts);
+    // Synchroniseer de HUIDIGE productenlijst (inclusief uw prijs/boormaat wijzigingen!) naar Firestore
+    const currentList =
+      productsRef.current.length > 0 ? productsRef.current : initialProducts;
+    saveLocalProducts(currentList);
     if (isFirebaseConfigured && db) {
-      for (const item of initialProducts) {
-        await setDoc(doc(db, KAPENDO_COLLECTIONS.PRODUCTS, item.id), item);
+      for (const item of currentList) {
+        await syncProductToFirestore(item);
       }
     }
-    return initialProducts.length;
+    return currentList.length;
   };
 
   const uploadProductImage = async (
@@ -417,17 +478,24 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
     );
 
     if (isFirebaseConfigured && storage) {
-      const safeName = file.name
-        .toLowerCase()
-        .replace(/[^a-z0-9._-]/g, "-")
-        .replace(/-+/g, "-");
-      const storagePath = `${KAPENDO_STORAGE_FOLDER}/${Date.now()}-${safeName}`;
-      const storageRef = ref(storage, storagePath);
-      await uploadBytes(storageRef, blob, { contentType: "image/jpeg" });
-      return await getDownloadURL(storageRef);
+      try {
+        const safeName = file.name
+          .toLowerCase()
+          .replace(/[^a-z0-9._-]/g, "-")
+          .replace(/-+/g, "-");
+        const storagePath = `${KAPENDO_STORAGE_FOLDER}/${Date.now()}-${safeName}`;
+        const storageRef = ref(storage, storagePath);
+        await uploadBytes(storageRef, blob, { contentType: "image/jpeg" });
+        return await getDownloadURL(storageRef);
+      } catch (err) {
+        console.warn(
+          "Storage upload teruggevallen op gecomprimeerde dataUrl:",
+          err
+        );
+        return dataUrl;
+      }
     }
 
-    // Lokaal zonder Firebase keys: retourneer gecomprimeerde Data-URL zodat u direct kunt testen
     return dataUrl;
   };
 
@@ -440,8 +508,7 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
       createdAt: new Date().toISOString(),
     };
 
-    // Verlaag automatisch de voorraad (stockCount) van bestelde producten
-    const updatedProducts = products.map((p) => {
+    const updatedProducts = productsRef.current.map((p) => {
       const orderedItem = orderData.items.find((i) => i.id === p.id);
       if (!orderedItem) return p;
       const currentStock = typeof p.stockCount === "number" ? p.stockCount : 25;
@@ -461,7 +528,7 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
       try {
         const docRef = await addDoc(
           collection(db, KAPENDO_COLLECTIONS.ORDERS),
-          newOrder
+          sanitizeForFirestore(newOrder)
         );
         newOrder.id = docRef.id;
       } catch (err) {
@@ -480,7 +547,12 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
     saveLocalOrders(next);
     const target = next.find((o) => o.id === orderId);
     if (isFirebaseConfigured && db && target) {
-      await setDoc(doc(db, KAPENDO_COLLECTIONS.ORDERS, orderId), target);
+      try {
+        await setDoc(
+          doc(db, KAPENDO_COLLECTIONS.ORDERS, orderId),
+          sanitizeForFirestore(target)
+        );
+      } catch {}
     }
   };
 
@@ -501,7 +573,7 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
       try {
         const docRef = await addDoc(
           collection(db, KAPENDO_COLLECTIONS.QUOTES),
-          newQuote
+          sanitizeForFirestore(newQuote)
         );
         newQuote.id = docRef.id;
       } catch (err) {
@@ -520,7 +592,12 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
     saveLocalQuotes(next);
     const target = next.find((q) => q.id === quoteId);
     if (isFirebaseConfigured && db && target) {
-      await setDoc(doc(db, KAPENDO_COLLECTIONS.QUOTES, quoteId), target);
+      try {
+        await setDoc(
+          doc(db, KAPENDO_COLLECTIONS.QUOTES, quoteId),
+          sanitizeForFirestore(target)
+        );
+      } catch {}
     }
   };
 
@@ -532,8 +609,10 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
         quotes,
         isLoading,
         isUsingFirebase: isFirebaseConfigured,
+        firebaseSyncWarning,
         upsertProduct,
         quickUpdateProduct,
+        bulkQuickUpdateProducts,
         deleteProduct,
         seedInitialProductsToFirebase,
         uploadProductImage,
@@ -548,10 +627,10 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
   );
 }
 
-export function useStore() {
+export function useStore(): StoreContextValue {
   const ctx = useContext(StoreContext);
   if (!ctx) {
-    throw new Error("useStore moet binnen een StoreProvider gebruikt worden");
+    throw new Error("useStore moet binnen een StoreProvider gebruikt worden.");
   }
   return ctx;
 }

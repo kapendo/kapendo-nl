@@ -98,7 +98,9 @@ export default function AdminDashboardPage() {
     orders,
     quotes,
     isUsingFirebase,
+    firebaseSyncWarning,
     quickUpdateProduct,
+    bulkQuickUpdateProducts,
     upsertProduct,
     deleteProduct,
     seedInitialProductsToFirebase,
@@ -290,21 +292,88 @@ export default function AdminDashboardPage() {
     }));
   };
 
-  const handleSaveRow = async (p: Product) => {
-    const vals = getRowValues(p);
-    const parsedPrice = parseFloat(vals.priceEur.replace(",", "."));
-    const parsedStock = parseInt(vals.stockCount, 10);
-    const cleanBoormaat = vals.boormaatMm.trim();
+  const parseRowDraft = (
+    p: Product,
+    vals: {
+      priceEur: string;
+      stockCount: string;
+      boormaatMm: string;
+      featured: boolean;
+    }
+  ) => {
+    const parsedPrice = parseFloat(String(vals.priceEur).replace(",", "."));
+    const parsedStock = parseInt(String(vals.stockCount), 10);
+    const cleanBoormaat = String(vals.boormaatMm).trim();
+    const numericBoormaat =
+      /^\d+$/.test(cleanBoormaat) ? Number(cleanBoormaat) : cleanBoormaat;
 
-    await quickUpdateProduct(p.id, {
+    return {
       priceEur: isNaN(parsedPrice) ? p.priceEur : parsedPrice,
       stockCount: isNaN(parsedStock) ? 0 : Math.max(0, parsedStock),
-      boormaatMm: cleanBoormaat === "" ? null : cleanBoormaat,
+      boormaatMm: cleanBoormaat === "" ? null : numericBoormaat,
       featured: vals.featured,
+    };
+  };
+
+  // Sla zowel de aangeklikte rij ALS eventuele andere gewijzigde rijen in één keer op!
+  const handleSaveRow = async (p: Product) => {
+    const updatesById: Record<
+      string,
+      {
+        priceEur?: number;
+        stockCount?: number;
+        boormaatMm?: string | number | null;
+        featured?: boolean;
+      }
+    > = {};
+
+    // Neem de aangeklikte rij op
+    updatesById[p.id] = parseRowDraft(p, getRowValues(p));
+
+    // Neem ook alle andere rijen op waar de gebruiker iets heeft ingevuld in `drafts`
+    Object.keys(drafts).forEach((draftProdId) => {
+      const targetProd = products.find((item) => item.id === draftProdId);
+      if (targetProd) {
+        updatesById[draftProdId] = parseRowDraft(
+          targetProd,
+          getRowValues(targetProd)
+        );
+      }
     });
 
+    await bulkQuickUpdateProducts(updatesById);
+
+    // Maak drafts leeg zodat de velden direct de opgeslagen productstatus tonen
+    setDrafts({});
     setSavedBadgeId(p.id);
-    window.setTimeout(() => setSavedBadgeId(null), 1800);
+    setSeedMessage("Alle ingevulde productwijzigingen zijn opgeslagen!");
+    window.setTimeout(() => {
+      setSavedBadgeId(null);
+      setSeedMessage(null);
+    }, 2500);
+  };
+
+  const handleSaveAllRows = async () => {
+    const updatesById: Record<
+      string,
+      {
+        priceEur?: number;
+        stockCount?: number;
+        boormaatMm?: string | number | null;
+        featured?: boolean;
+      }
+    > = {};
+
+    products.forEach((p) => {
+      updatesById[p.id] = parseRowDraft(p, getRowValues(p));
+    });
+
+    await bulkQuickUpdateProducts(updatesById);
+    setDrafts({});
+    setSeedMessage(
+      `Alle ${products.length} producten en maatvoeringen zijn succesvol opgeslagen!`
+    );
+    window.setTimeout(() => setSeedMessage(null), 3500);
   };
 
   const handleOneTapStockDelta = async (p: Product, delta: number) => {
@@ -320,9 +389,11 @@ export default function AdminDashboardPage() {
   };
 
   const handleSeedProducts = async () => {
+    // Sla eerst alle openstaande wijzigingen in de tabel op voordat er naar Firebase wordt gesynchroniseerd
+    await handleSaveAllRows();
     const count = await seedInitialProductsToFirebase();
     setSeedMessage(
-      `${count} startproducten zijn gesynchroniseerd naar ${
+      `Alle ${count} producten (inclusief uw wijzigingen) zijn opgeslagen en gesynchroniseerd naar ${
         isUsingFirebase
           ? `Firestore (${KAPENDO_COLLECTIONS.PRODUCTS})`
           : "uw lokale opslag"
@@ -522,6 +593,13 @@ export default function AdminDashboardPage() {
         </div>
       )}
 
+      {firebaseSyncWarning && (
+        <div className="mb-6 p-4 rounded-xl bg-amber-50 border border-amber-300 text-amber-950 text-xs font-medium flex items-center gap-2">
+          <AlertCircle className="w-5 h-5 text-amber-700 shrink-0" />
+          <span>{firebaseSyncWarning}</span>
+        </div>
+      )}
+
       {/* Desktop Navigatie Tabs */}
       <div className="hidden md:flex flex-wrap gap-2 mb-8 border-b border-stone-200 pb-4">
         <button
@@ -706,7 +784,7 @@ export default function AdminDashboardPage() {
 
           {/* Desktop Quick-Edit Tabel */}
           <div className="hidden md:block bg-white rounded-2xl border border-stone-200 shadow-sm overflow-hidden">
-            <div className="p-6 border-b border-stone-100 flex items-center justify-between gap-4">
+            <div className="p-6 border-b border-stone-100 flex flex-wrap items-center justify-between gap-4">
               <div>
                 <h2 className="font-serif text-2xl font-bold text-stone-900">
                   Producten Snel Bewerken (Quick-Edit)
@@ -716,14 +794,24 @@ export default function AdminDashboardPage() {
                   boormaat (mm) en klik op <strong>Opslaan</strong>.
                 </p>
               </div>
-              <button
-                type="button"
-                onClick={() => setActiveTab("add")}
-                className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl bg-kapendo-emerald text-white text-xs font-bold hover:bg-kapendo-forest transition-colors"
-              >
-                <Camera className="w-4 h-4" />
-                <span>+ Nieuw Product Fotograferen / Toevoegen</span>
-              </button>
+              <div className="flex flex-wrap items-center gap-2.5">
+                <button
+                  type="button"
+                  onClick={handleSaveAllRows}
+                  className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl bg-kapendo-charcoal text-white text-xs font-bold hover:bg-kapendo-forest transition-colors shadow-sm"
+                >
+                  <Save className="w-4 h-4 text-kapendo-goldLight" />
+                  <span>Alle Wijzigingen Opslaan</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setActiveTab("add")}
+                  className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl bg-kapendo-emerald text-white text-xs font-bold hover:bg-kapendo-forest transition-colors"
+                >
+                  <Camera className="w-4 h-4" />
+                  <span>+ Nieuw Product Fotograferen / Toevoegen</span>
+                </button>
+              </div>
             </div>
 
             <div className="overflow-x-auto">
