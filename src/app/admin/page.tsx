@@ -22,6 +22,7 @@ import {
   AlertCircle,
   ExternalLink,
   X,
+  RefreshCw,
 } from "lucide-react";
 import { useAuth } from "@/context/AuthContext";
 import { useStore } from "@/context/StoreContext";
@@ -98,7 +99,9 @@ export default function AdminDashboardPage() {
     orders,
     quotes,
     isUsingFirebase,
+    isRealtimeConnected,
     firebaseSyncWarning,
+    refreshStoreData,
     quickUpdateProduct,
     bulkQuickUpdateProducts,
     upsertProduct,
@@ -113,6 +116,15 @@ export default function AdminDashboardPage() {
     "products" | "add" | "orders" | "quotes"
   >("products");
   const [showPwaGuide, setShowPwaGuide] = useState(false);
+  const [isRefreshing, setIsRefreshing] = useState(false);
+
+  const newOrdersCount = orders.filter((o) => o.status === "nieuw").length;
+
+  const handleManualRefresh = async () => {
+    setIsRefreshing(true);
+    await refreshStoreData();
+    window.setTimeout(() => setIsRefreshing(false), 500);
+  };
 
   // Admin Login Form State
   const [loginEmail, setLoginEmail] = useState("");
@@ -490,6 +502,12 @@ export default function AdminDashboardPage() {
                 ? `Firebase (${KAPENDO_STORAGE_FOLDER}/)`
                 : "Lokaal & Klaar voor Firebase"}
             </span>
+            {isRealtimeConnected && (
+              <span className="inline-flex items-center gap-1.5 px-2 py-0.5 rounded bg-emerald-500/20 text-emerald-300 text-[11px] font-bold">
+                <span className="w-2 h-2 rounded-full bg-emerald-400 animate-pulse" />
+                Live
+              </span>
+            )}
           </div>
           <h1 className="font-serif text-2xl sm:text-3xl font-bold">
             Snel Producten, Voorraad &amp; Orders
@@ -501,6 +519,18 @@ export default function AdminDashboardPage() {
         </div>
 
         <div className="flex flex-wrap items-center gap-2.5">
+          <button
+            type="button"
+            onClick={handleManualRefresh}
+            className="inline-flex items-center gap-1.5 px-3.5 py-2.5 rounded-xl bg-white/10 hover:bg-white/15 text-xs font-semibold text-white border border-white/15 transition-colors"
+            title="Ververs bestellingen en producten"
+          >
+            <RefreshCw
+              className={`w-3.5 h-3.5 ${isRefreshing ? "animate-spin" : ""}`}
+            />
+            <span>Vernieuwen</span>
+          </button>
+
           <button
             type="button"
             onClick={() => setShowPwaGuide((v) => !v)}
@@ -1376,7 +1406,7 @@ export default function AdminDashboardPage() {
               >
                 <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-stone-100 pb-4">
                   <div>
-                    <div className="flex items-center gap-2.5">
+                    <div className="flex flex-wrap items-center gap-2">
                       <span className="font-mono font-bold text-base text-stone-900">
                         {order.orderNumber}
                       </span>
@@ -1384,6 +1414,25 @@ export default function AdminDashboardPage() {
                         {order.checkoutMode === "account"
                           ? "Klantaccount"
                           : "Gastbestelling"}
+                      </span>
+                      <span
+                        className={`px-2.5 py-0.5 rounded-full text-xs font-bold ${
+                          order.paymentStatus === "betaald"
+                            ? "bg-emerald-100 text-emerald-800"
+                            : order.paymentStatus === "mislukt"
+                              ? "bg-red-100 text-red-800"
+                              : order.paymentStatus === "in_afwachting"
+                                ? "bg-amber-100 text-amber-900"
+                                : "bg-stone-200 text-stone-700"
+                        }`}
+                      >
+                        {order.paymentStatus === "betaald"
+                          ? "Betaald (Mollie)"
+                          : order.paymentStatus === "mislukt"
+                            ? "Betaling mislukt"
+                            : order.paymentStatus === "in_afwachting"
+                              ? "Wacht op betaling"
+                              : "Demo-bestelling"}
                       </span>
                     </div>
                     <p className="text-xs text-stone-500 mt-0.5">
@@ -1571,7 +1620,7 @@ export default function AdminDashboardPage() {
         <button
           type="button"
           onClick={() => setActiveTab("orders")}
-          className={`flex flex-col items-center justify-center gap-1 text-[11px] font-bold ${
+          className={`relative flex flex-col items-center justify-center gap-1 text-[11px] font-bold ${
             activeTab === "orders"
               ? "text-kapendo-goldLight bg-white/5"
               : "text-stone-400"
@@ -1579,6 +1628,11 @@ export default function AdminDashboardPage() {
         >
           <ShoppingBag className="w-5 h-5" />
           <span>Orders ({orders.length})</span>
+          {newOrdersCount > 0 && (
+            <span className="absolute top-1.5 right-4 min-w-[18px] h-[18px] px-1 rounded-full bg-red-600 text-white text-[10px] font-bold flex items-center justify-center">
+              {newOrdersCount}
+            </span>
+          )}
         </button>
 
         <button

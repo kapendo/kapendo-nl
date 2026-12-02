@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import { sendQuoteNotificationEmail } from "@/lib/email";
 
 // Server-side ontvangers (niet zichtbaar in de browser of HTML-broncode)
 // Standaard ingesteld via environment variables in Vercel / .env.local
@@ -147,9 +148,22 @@ export async function POST(request: Request) {
       receivedAt: new Date().toISOString(),
     });
 
+    const emailSent = await sendQuoteNotificationEmail(
+      {
+        referenceId,
+        projectType: projectType || "Algemeen contact",
+        name: String(name).trim(),
+        email: String(email).trim(),
+        postalCity: String(postalCity).trim(),
+        dimensionsNotes: String(dimensionsNotes).trim(),
+      },
+      targetInbox
+    );
+
     return NextResponse.json({
       ok: true,
       referenceId,
+      emailSent,
       message: "Uw aanvraag is succesvol geregistreerd.",
     });
   } catch {

@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
 import { siteConfig } from "@/config/site";
+import { sendOrderNotificationEmails } from "@/lib/email";
 
 interface CheckoutItemPayload {
   id: string;
@@ -77,6 +78,17 @@ export async function POST(request: Request) {
       mollieApiKey.includes("xxxx") ||
       mollieApiKey.trim() === ""
     ) {
+      await sendOrderNotificationEmails(
+        {
+          orderNumber,
+          paymentStatus: "demo",
+          customer,
+          items,
+          grandTotalEur: grandTotal.toFixed(2),
+        },
+        salesNotificationEmail
+      );
+
       return NextResponse.json({
         mode: "sandbox_stub",
         orderNumber,
@@ -86,6 +98,10 @@ export async function POST(request: Request) {
           "MOLLIE_API_KEY is nog niet geconfigureerd in Vercel / .env.local. Bestelling is verwerkt in veilige demonstratiemodus.",
       });
     }
+
+    // Voeg alleen een webhookUrl toe op een publiek HTTPS-domein (Mollie weigert localhost)
+    const isPublicHttps =
+      siteUrl.startsWith("https://") && !siteUrl.includes("localhost");
 
     // Echte Mollie v2 Payments REST API aanroep (geen extra zware SDK nodig)
     const mollieResponse = await fetch("https://api.mollie.com/v2/payments", {
@@ -101,6 +117,9 @@ export async function POST(request: Request) {
         },
         description: `Kapendo.nl Bestelling ${orderNumber}`,
         redirectUrl: `${siteUrl}/afrekenen?status=betaald&order=${orderNumber}`,
+        ...(isPublicHttps
+          ? { webhookUrl: `${siteUrl}/api/mollie/webhook` }
+          : {}),
         metadata: {
           orderNumber,
           customerName: customer.name,

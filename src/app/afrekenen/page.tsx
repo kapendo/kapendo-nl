@@ -267,6 +267,9 @@ function CheckoutContent() {
         orderNumber: data.orderNumber,
         checkoutMode: activeUser ? "account" : "guest",
         userId: activeUser?.uid || null,
+        molliePaymentId: data.paymentId || null,
+        paymentStatus:
+          data.mode === "live_mollie" ? "in_afwachting" : "demo",
         customer: {
           name,
           email,

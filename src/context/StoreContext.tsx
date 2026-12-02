@@ -15,9 +15,13 @@ import {
   setDoc,
   deleteDoc,
   addDoc,
+  onSnapshot,
+  updateDoc,
 } from "firebase/firestore";
+import { onAuthStateChanged } from "firebase/auth";
 import { ref, uploadBytes, getDownloadURL } from "firebase/storage";
 import {
+  auth,
   db,
   storage,
   isFirebaseConfigured,
@@ -35,12 +39,20 @@ export interface KapendoOrderItem {
   quantity: number;
 }
 
+export type KapendoPaymentStatus =
+  | "betaald"
+  | "in_afwachting"
+  | "mislukt"
+  | "demo";
+
 export interface KapendoOrder {
   id: string;
   orderNumber: string;
   createdAt: string;
   checkoutMode: "guest" | "account";
   userId?: string | null;
+  molliePaymentId?: string | null;
+  paymentStatus?: KapendoPaymentStatus;
   customer: {
     name: string;
     email: string;
@@ -83,7 +95,9 @@ interface StoreContextValue {
   quotes: KapendoQuote[];
   isLoading: boolean;
   isUsingFirebase: boolean;
+  isRealtimeConnected: boolean;
   firebaseSyncWarning: string | null;
+  refreshStoreData: () => Promise<void>;
   upsertProduct: (product: Product) => Promise<void>;
   quickUpdateProduct: (
     productId: string,
@@ -256,6 +270,7 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
   const [orders, setOrders] = useState<KapendoOrder[]>([]);
   const [quotes, setQuotes] = useState<KapendoQuote[]>([]);
   const [isLoading, setIsLoading] = useState(true);
+  const [isRealtimeConnected, setIsRealtimeConnected] = useState(false);
   const [firebaseSyncWarning, setFirebaseSyncWarning] = useState<string | null>(
     null
   );
@@ -368,6 +383,77 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
   useEffect(() => {
     loadData();
   }, [loadData]);
+
+  // Real-time Firestore listeners (onSnapshot) zodat nieuwe bestellingen & offertes
+  // direct op de telefoon van de admin verschijnen zonder de app te verversen.
+  useEffect(() => {
+    if (!isFirebaseConfigured || !db) return;
+
+    const firestore = db;
+    let unsubOrders: (() => void) | null = null;
+    let unsubQuotes: (() => void) | null = null;
+    let unsubAuth: (() => void) | null = null;
+
+    const attachRealtimeListeners = () => {
+      if (unsubOrders) unsubOrders();
+      if (unsubQuotes) unsubQuotes();
+
+      unsubOrders = onSnapshot(
+        collection(firestore, KAPENDO_COLLECTIONS.ORDERS),
+        (snapshot) => {
+          const remoteOrders = snapshot.docs
+            .map((d) => ({ ...(d.data() as KapendoOrder), id: d.id }))
+            .sort((a, b) => b.createdAt.localeCompare(a.createdAt));
+          setOrders(remoteOrders);
+          try {
+            window.localStorage.setItem(
+              LS_ORDERS_KEY,
+              JSON.stringify(remoteOrders)
+            );
+          } catch {}
+          setIsRealtimeConnected(true);
+        },
+        (err) => {
+          console.warn("Realtime orders listener waarschuwing:", err);
+          setIsRealtimeConnected(false);
+        }
+      );
+
+      unsubQuotes = onSnapshot(
+        collection(firestore, KAPENDO_COLLECTIONS.QUOTES),
+        (snapshot) => {
+          const remoteQuotes = snapshot.docs
+            .map((d) => ({ ...(d.data() as KapendoQuote), id: d.id }))
+            .sort((a, b) => b.createdAt.localeCompare(a.createdAt));
+          setQuotes(remoteQuotes);
+          try {
+            window.localStorage.setItem(
+              LS_QUOTES_KEY,
+              JSON.stringify(remoteQuotes)
+            );
+          } catch {}
+        },
+        (err) => {
+          console.warn("Realtime quotes listener waarschuwing:", err);
+        }
+      );
+    };
+
+    attachRealtimeListeners();
+
+    // Herkoppel listeners zodra de admin inlogt zodat beveiligde collecties direct laden
+    if (auth) {
+      unsubAuth = onAuthStateChanged(auth, () => {
+        attachRealtimeListeners();
+      });
+    }
+
+    return () => {
+      if (unsubOrders) unsubOrders();
+      if (unsubQuotes) unsubQuotes();
+      if (unsubAuth) unsubAuth();
+    };
+  }, []);
 
   const syncProductToFirestore = async (product: Product) => {
     if (!isFirebaseConfigured || !db) return;
@@ -525,16 +611,21 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
       createdAt: new Date().toISOString(),
     };
 
+    const now = Date.now();
+    const affectedProducts: Product[] = [];
     const updatedProducts = productsRef.current.map((p) => {
       const orderedItem = orderData.items.find((i) => i.id === p.id);
       if (!orderedItem) return p;
       const currentStock = typeof p.stockCount === "number" ? p.stockCount : 25;
       const nextStock = Math.max(0, currentStock - orderedItem.quantity);
-      return {
+      const updatedProd: Product = {
         ...p,
         stockCount: nextStock,
         inStock: nextStock > 0,
+        updatedAt: now,
       };
+      affectedProducts.push(updatedProd);
+      return updatedProd;
     });
     saveLocalProducts(updatedProducts);
 
@@ -549,7 +640,34 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
         );
         newOrder.id = docRef.id;
       } catch (err) {
-        console.warn("Kon bestelling niet in Firestore opslaan:", err);
+        console.error("Kon bestelling niet in Firestore opslaan:", err);
+        setFirebaseSyncWarning(
+          "Let op: bestelling kon niet naar Firebase Firestore worden geschreven. Controleer uw Firestore Security Rules voor kapendo_orders."
+        );
+      }
+
+      // Synchroniseer de verlaagde voorraad ook direct naar Firestore kapendo_products
+      for (const prod of affectedProducts) {
+        try {
+          await updateDoc(doc(db, KAPENDO_COLLECTIONS.PRODUCTS, prod.id), {
+            stockCount: prod.stockCount,
+            inStock: prod.inStock,
+            updatedAt: now,
+          });
+        } catch {
+          try {
+            await setDoc(
+              doc(db, KAPENDO_COLLECTIONS.PRODUCTS, prod.id),
+              sanitizeForFirestore(prod),
+              { merge: true }
+            );
+          } catch (stockErr) {
+            console.warn(
+              "Voorraad kon niet in Firestore worden bijgewerkt:",
+              stockErr
+            );
+          }
+        }
       }
     }
 
@@ -565,11 +683,15 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
     const target = next.find((o) => o.id === orderId);
     if (isFirebaseConfigured && db && target) {
       try {
+        await ensureAdminFirebaseSession();
         await setDoc(
           doc(db, KAPENDO_COLLECTIONS.ORDERS, orderId),
-          sanitizeForFirestore(target)
+          sanitizeForFirestore(target),
+          { merge: true }
         );
-      } catch {}
+      } catch (err) {
+        console.warn("Kon orderstatus niet bijwerken in Firestore:", err);
+      }
     }
   };
 
@@ -610,11 +732,15 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
     const target = next.find((q) => q.id === quoteId);
     if (isFirebaseConfigured && db && target) {
       try {
+        await ensureAdminFirebaseSession();
         await setDoc(
           doc(db, KAPENDO_COLLECTIONS.QUOTES, quoteId),
-          sanitizeForFirestore(target)
+          sanitizeForFirestore(target),
+          { merge: true }
         );
-      } catch {}
+      } catch (err) {
+        console.warn("Kon offertestatus niet bijwerken in Firestore:", err);
+      }
     }
   };
 
@@ -626,7 +752,9 @@ export function StoreProvider({ children }: { children: React.ReactNode }) {
         quotes,
         isLoading,
         isUsingFirebase: isFirebaseConfigured,
+        isRealtimeConnected,
         firebaseSyncWarning,
+        refreshStoreData: loadData,
         upsertProduct,
         quickUpdateProduct,
         bulkQuickUpdateProducts,
