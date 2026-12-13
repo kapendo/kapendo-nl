@@ -20,8 +20,11 @@ export const metadata: Metadata = {
     title: "Kapendo App",
   },
   icons: {
-    icon: "/icons/kapendo-icon.svg",
-    apple: "/icons/kapendo-icon.svg",
+    icon: [
+      { url: "/icons/kapendo-icon.svg", type: "image/svg+xml" },
+      { url: "/icons/icon-192.png", sizes: "192x192", type: "image/png" },
+    ],
+    apple: "/icons/apple-touch-icon.png",
   },
   metadataBase: new URL(
     process.env.NEXT_PUBLIC_SITE_URL || "https://kapendo.nl"

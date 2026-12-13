@@ -2,6 +2,7 @@
 
 import React, { useState } from "react";
 import Link from "next/link";
+import Image from "next/image";
 import { usePathname } from "next/navigation";
 import { ShoppingBag, Menu, X, FileText, User, ShieldCheck } from "lucide-react";
 import { useCart, formatEur } from "@/context/CartContext";
@@ -9,7 +10,6 @@ import { useAuth } from "@/context/AuthContext";
 import { siteConfig } from "@/config/site";
 
 const navItems = [
-  { label: "Home", href: "/" },
   { label: "Keukens & Montage", href: "/keukens" },
   { label: "Meubelbeslag Shop", href: "/shop" },
   { label: "Contact", href: "/contact" },
@@ -64,22 +64,22 @@ export function Navbar() {
       </div>
 
       {/* Hoofdnavigatie */}
-      <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 h-20 flex items-center justify-between gap-4">
+      <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 h-24 flex items-center justify-between gap-4">
         <Link
           href="/"
-          className="flex items-center gap-3 group focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-kapendo-gold rounded-sm"
+          aria-current={pathname === "/" ? "page" : undefined}
+          title="Naar de startpagina"
+          className="flex items-center shrink-0 group focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-kapendo-gold rounded-sm"
+          aria-label="Kapendo – Keukens & Kasten (Home)"
         >
-          <div className="w-10 h-10 rounded bg-gradient-to-br from-kapendo-gold to-kapendo-goldDark flex items-center justify-center text-kapendo-charcoal font-serif font-bold text-xl shadow-sm">
-            K
-          </div>
-          <div className="flex flex-col">
-            <span className="font-serif text-xl tracking-wide font-bold text-white group-hover:text-kapendo-goldLight transition-colors">
-              KAPENDO<span className="text-kapendo-gold">.NL</span>
-            </span>
-            <span className="text-[11px] uppercase tracking-widest text-stone-300">
-              Keukens &amp; Meubelbeslag
-            </span>
-          </div>
+          <Image
+            src="/images/kapendo-logo-forest-bold.png"
+            alt="Kapendo – Keukens & Kasten"
+            width={846}
+            height={208}
+            priority
+            className="h-14 sm:h-16 lg:h-[68px] w-auto object-contain transition-transform duration-200 group-hover:scale-[1.02]"
+          />
         </Link>
 
         {/* Desktop links */}

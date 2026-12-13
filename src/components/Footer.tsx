@@ -1,5 +1,6 @@
 import React from "react";
 import Link from "next/link";
+import Image from "next/image";
 import { ShieldCheck, MapPin, Mail, ArrowUpRight } from "lucide-react";
 import { siteConfig } from "@/config/site";
 import { ProtectedLegalNumber } from "@/components/ProtectedLegalNumber";
@@ -13,14 +14,19 @@ export function Footer() {
         <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-10">
           {/* Kolom 1: Merk & Vakmanschap */}
           <div className="space-y-4">
-            <div className="flex items-center gap-3">
-              <div className="w-9 h-9 rounded bg-gradient-to-br from-kapendo-gold to-kapendo-goldDark flex items-center justify-center text-kapendo-charcoal font-serif font-bold text-lg">
-                K
-              </div>
-              <span className="font-serif text-lg tracking-wide font-bold text-white">
-                KAPENDO<span className="text-kapendo-gold">.NL</span>
-              </span>
-            </div>
+            <Link
+              href="/"
+              className="inline-block focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-kapendo-gold rounded-sm"
+              aria-label="Kapendo – Keukens & Kasten Home"
+            >
+              <Image
+                src="/images/kapendo-logo-forest-bold.png"
+                alt="Kapendo – Keukens & Kasten"
+                width={846}
+                height={208}
+                className="h-14 w-auto object-contain"
+              />
+            </Link>
             <p className="text-sm text-stone-300 leading-relaxed">
               Vakkundige keukenmontage, keukenrenovatie, maatwerk kastenbouw en
               een zorgvuldig geselecteerde collectie meubelbeslag.
